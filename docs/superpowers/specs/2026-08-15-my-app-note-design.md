@@ -305,7 +305,7 @@ status, commit(메시지 입력), pull, push. 인증 실패·충돌·upstream �
 
 ### 15.1 샘플 frontend
 
-저장소 안 `fixtures/sample-frontend`에 Vite + React 앱을 둔다. 테스트와 수동 확인의 기준이다.
+저장소 안 `fixtures/sample-frontend`에 Vite + React 앱을 둔다. 단위·통합·E2E의 기준이다.
 
 | 경로 | 목적 |
 |---|---|
@@ -315,7 +315,7 @@ status, commit(메시지 입력), pull, push. 인증 실패·충돌·upstream �
 
 텍스트 소스(tsx/css)와 바이너리(이미지)를 함께 두어, 메인은 텍스트에만 생기는지 본다. git 검증이 필요하면 테스트가 임시 remote를 붙인다. 워크스페이스는 테스트가 New로 임시 문서 repo를 만들고 `frontendPath`만 이 fixture를 가리키게 한다.
 
-첫 스펙의 자동화는 이 fixture 한 스택만 대상으로 한다. 다른 프레임워크 호환은 이후 수동 확인이다.
+첫 스펙의 자동화는 이 fixture 한 스택만 대상으로 한다. 다른 프레임워크는 이 스펙 밖이다.
 
 ### 15.2 단위 테스트
 
@@ -333,12 +333,37 @@ status, commit(메시지 입력), pull, push. 인증 실패·충돌·upstream �
 - watcher: 외부 수정 reload, 미저장 확인, 삭제 시 탭 닫기
 - 문서 git: 로컬 remote로 commit/pull/push
 - 개발 서버 실패 시 로그와 빈 브라우저
-- fixture 서버 + CDP: `/`, `/settings`, `/lazy` 소스 목록이 픽스처 기대값과 같음
 
-### 15.4 CI vs 수동
+창을 띄우지 않고 끝나는 로직은 여기 둔다. 실앱으로 페이지를 열고 사이드를 확인하는 것은 §15.4다.
 
-CI: 단위 + 워크스페이스/git/생성/픽스처 CDP 통합.  
-창 레이아웃·스크롤 탭 동기화·위키 클릭은 로컬 수동으로 확인한다.
+### 15.4 E2E (Playwright + 실앱)
+
+Playwright가 Electron으로 **my-app-note를 실제로 실행**한다. Computer Use(스크린샷만 보고 마우스 클릭)는 쓰지 않는다.
+
+- `@playwright/test`의 Electron 런처로 앱 프로세스를 띄운다
+- 테스트마다 임시 문서 워크스페이스를 쓴다
+- `frontendPath`는 `fixtures/sample-frontend`의 복사본이다. git remote는 공유 `githubUrl`과 같게 맞춰 검증을 통과시킨다
+- 서버는 테스트가 미리 켜 두지 않는다. 앱의 시작 버튼 → `startCommand` → origin 대기 흐름을 탄다
+- CI는 headless, 로컬은 headed로 볼 수 있게 한다
+
+반드시 통과해야 하는 시나리오:
+
+1. New 워크스페이스 마법사 완료 후 `.config/` 세 파일이 생긴다
+2. 서버 시작 후 `/`를 열면 메인 md 생성 확인이 뜨고, 승인 시 픽스처가 기대하는 텍스트 소스만큼 사이드 그룹이 채워진다. 이미지는 메인이 없다
+3. 상단 탭에서 `/settings`로 가면 사이드 소스 집합이 `/`와 다르다
+4. `/lazy`는 동적 import 이후 소스 목록이 늘어나고, 새 메인만 다시 묻는다
+5. 위키 링크 클릭은 같은 사이드 그룹에 문서를 연다. 새 상단 탭을 만들지 않는다
+6. 사이드 탭 클릭은 해당 문서로 스크롤하고, 본문을 스크롤하면 활성 사이드 탭이 따라간다
+7. 메인 생성을 거절하면 `rejectedMains`에 들어가고, 목록에서 생성하면 파일이 생기며 그룹에 붙는다
+8. 열린 md를 외부에서 고치면(미저장 없음) 패널이 그 내용으로 바뀐다. 파일을 지우면 탭이 닫힌다
+9. 서버 시작이 실패하면 로그가 보이고 브라우저는 비어 있다
+
+픽스처 경로별 기대 소스 목록은 테스트 픽스처 데이터로 고정한다. 다른 프레임워크 앱 E2E는 이 스펙 밖이다.
+
+### 15.5 CI
+
+CI: 단위 + 통합 + Playwright E2E.  
+실 GitHub 네트워크 clone, 다른 OS 창 장식만 로컬에서 보면 된다.
 
 ## 16. 이후 단계 (이 스펙 밖)
 
@@ -346,3 +371,4 @@ CI: 단위 + 워크스페이스/git/생성/픽스처 CDP 통합.
 - 문서 repo 생성 시 GitHub에 원격 저장소 만들기
 - 인증을 OS 키체인으로 이동
 - 다른 번들러/프레임워크 픽스처
+- Computer Use 기반 UI 테스트
