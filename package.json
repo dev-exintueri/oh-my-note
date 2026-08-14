@@ -6,7 +6,11 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
+    "@types/picomatch": "^4.0.3",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "picomatch": "^4.0.5"
   }
 }
