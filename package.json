@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "picomatch": "^4.0.5",
-    "simple-git": "^3.36.0"
+    "simple-git": "^3.36.0",
+    "tree-kill": "^1.2.2"
   }
 }
