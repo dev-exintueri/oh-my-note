@@ -1,0 +1,51 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+import { createWorkspace, openWorkspace, readLocal, readShared } from "../../src/main/workspace";
+
+describe("createWorkspace", () => {
+  it("git inits and writes .config files including gitignore", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
+    createWorkspace(root, {
+      frontend: {
+        githubUrl: "https://github.com/org/the-app.git",
+        startCommand: "npm run dev",
+        origin: "http://localhost:5173",
+        ignore: []
+      }
+    });
+    expect(readShared(root).frontend.githubUrl).toContain("the-app");
+    expect(readLocal(root)?.rejectedMains).toEqual([]);
+    const gi = readFileSync(join(root, ".config", ".gitignore"), "utf8");
+    expect(gi).toContain("settings.local.json");
+    expect(gi).toContain("*.local.json");
+    writeFileSync(join(root, ".config", "probe.local.json"), "x");
+    execFileSync("git", ["-C", root, "add", "-A"]);
+    const tracked = execFileSync("git", ["-C", root, "status", "--porcelain"], { encoding: "utf8" });
+    expect(tracked).not.toMatch(/settings\.local\.json|probe\.local\.json/);
+  });
+
+  it("refuses a non-empty directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
+    mkdirSync(join(root, "already"));
+    expect(() =>
+      createWorkspace(root, {
+        frontend: {
+          githubUrl: "https://github.com/org/the-app.git",
+          startCommand: "npm run dev",
+          origin: "http://localhost:5173",
+          ignore: []
+        }
+      })
+    ).toThrow(/empty/i);
+  });
+});
+
+describe("openWorkspace", () => {
+  it("openWorkspace throws SETTINGS_MISSING without settings.json", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
+    expect(() => openWorkspace(root)).toThrow(/SETTINGS_MISSING/);
+  });
+});
