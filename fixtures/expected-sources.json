@@ -1,0 +1,5 @@
+{
+  "/": ["src/main.tsx", "src/App.tsx", "src/App.css", "src/pages/Home.tsx", "src/shared/Hero.tsx"],
+  "/settings": ["src/main.tsx", "src/App.tsx", "src/App.css", "src/pages/Settings.tsx"],
+  "/lazy": ["src/main.tsx", "src/App.tsx", "src/App.css", "src/pages/Home.tsx", "src/shared/Hero.tsx", "src/pages/LazyPage.tsx"]
+}
