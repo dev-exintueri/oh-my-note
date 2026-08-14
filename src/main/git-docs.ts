@@ -25,7 +25,7 @@ export async function docsCommit(root: string, message: string): Promise<void> {
 
 export async function docsPull(root: string): Promise<void> {
   try {
-    await simpleGit(root).pull();
+    await simpleGit(root).pull("origin", "HEAD");
   } catch (err) {
     rethrow(err);
   }
@@ -33,7 +33,7 @@ export async function docsPull(root: string): Promise<void> {
 
 export async function docsPush(root: string): Promise<void> {
   try {
-    await simpleGit(root).push("origin", "HEAD");
+    await simpleGit(root).push(["-u", "origin", "HEAD"]);
   } catch (err) {
     rethrow(err);
   }

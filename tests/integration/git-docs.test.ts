@@ -90,6 +90,28 @@ describe("docsCommit, docsPush, docsPull", () => {
     await docsPull(cloneDir);
     expect(readFileSync(join(cloneDir, "doc.md"), "utf8")).toBe("updated\n");
   });
+
+  it("pulls on the locally initialized worktree after push (no prior upstream)", async () => {
+    const { bare, work } = makeBareAndWork();
+    await docsAddRemote(work, bare);
+
+    writeFileSync(join(work, "doc.md"), "from work\n");
+    await docsCommit(work, "add doc");
+    await docsPush(work);
+
+    // Another peer updates the bare remote
+    const peer = join(mkdtempSync(join(tmpdir(), "omn-gd-peer-")), "repo");
+    execFileSync("git", ["clone", bare, peer], { stdio: "pipe" });
+    configureLocalIdentity(peer);
+    writeFileSync(join(peer, "doc.md"), "from peer\n");
+    git(peer, "add", "doc.md");
+    git(peer, "commit", "-m", "peer update");
+    git(peer, "push", "origin", "HEAD");
+
+    // Non-clone worktree must pull without relying on clone-established upstream
+    await docsPull(work);
+    expect(readFileSync(join(work, "doc.md"), "utf8")).toBe("from peer\n");
+  });
 });
 
 describe("error handling", () => {
