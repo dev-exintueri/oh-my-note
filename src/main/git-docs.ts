@@ -1,0 +1,48 @@
+import simpleGit from "simple-git";
+
+function rethrow(err: unknown): never {
+  throw new Error(err instanceof Error ? err.message : String(err));
+}
+
+export async function docsStatus(root: string): Promise<{ porcelain: string }> {
+  try {
+    const porcelain = await simpleGit(root).raw(["status", "--porcelain"]);
+    return { porcelain };
+  } catch (err) {
+    rethrow(err);
+  }
+}
+
+export async function docsCommit(root: string, message: string): Promise<void> {
+  try {
+    const git = simpleGit(root);
+    await git.add(".");
+    await git.commit(message);
+  } catch (err) {
+    rethrow(err);
+  }
+}
+
+export async function docsPull(root: string): Promise<void> {
+  try {
+    await simpleGit(root).pull();
+  } catch (err) {
+    rethrow(err);
+  }
+}
+
+export async function docsPush(root: string): Promise<void> {
+  try {
+    await simpleGit(root).push("origin", "HEAD");
+  } catch (err) {
+    rethrow(err);
+  }
+}
+
+export async function docsAddRemote(root: string, url: string): Promise<void> {
+  try {
+    await simpleGit(root).addRemote("origin", url);
+  } catch (err) {
+    rethrow(err);
+  }
+}
