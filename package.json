@@ -11,6 +11,7 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
-    "picomatch": "^4.0.5"
+    "picomatch": "^4.0.5",
+    "simple-git": "^3.36.0"
   }
 }
