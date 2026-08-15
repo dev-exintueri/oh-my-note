@@ -10,6 +10,7 @@ import {
   isActivePageEvent,
   updatePendingMains
 } from "../shared/page-events";
+import { addUserOpened, forgetDocRel } from "../shared/page-user-opened";
 import { addRejected, missingMainSources, removeRejected } from "../shared/rejected-mains";
 import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
 import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
@@ -51,8 +52,20 @@ function send(channel: string, ...args: unknown[]): void {
   mainWindow?.webContents.send(channel, ...args);
 }
 
+function relFromAbs(absPath: string): string | null {
+  if (!workspaceRoot) return null;
+  const root = resolve(workspaceRoot);
+  const abs = resolve(absPath);
+  if (abs !== root && !abs.startsWith(root + sep)) return null;
+  return toPosix(relative(root, abs));
+}
+
 watcher.on("doc-change", (absPath) => send("events:doc-change", absPath));
-watcher.on("doc-delete", (absPath) => send("events:doc-delete", absPath));
+watcher.on("doc-delete", (absPath) => {
+  const rel = relFromAbs(absPath);
+  if (rel) forgetDocRel(pageCards, pageUserOpened, rel);
+  send("events:doc-delete", absPath);
+});
 server.onLog((chunk) => send("events:server-log", chunk));
 
 function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: LocalSettings): void {
@@ -347,6 +360,14 @@ function registerIpc(): void {
     writeFileSync(abs, content, "utf8");
     watcher.markSelfWrite(abs);
   });
+  ipcMain.handle("docs:open", async (_event, pageId: string, relPath: string) => {
+    const opened = pageUserOpened.get(pageId) ?? [];
+    pageUserOpened.set(pageId, addUserOpened(opened, relPath));
+    const loaded = pages.get(pageId)?.sources ?? [];
+    const cards = recomputeCards(pageId, loaded);
+    sendPageState(pageId, loaded, cards);
+    return { pageId, cards };
+  });
   ipcMain.handle("docs:tree", async () => listVaultMarkdown(requireRoot()));
 
   ipcMain.handle("mains:respond", async (_event, payload: { accept: boolean; pageId?: string }) => {
@@ -392,9 +413,7 @@ function registerIpc(): void {
       const loaded = pages.get(pageId)?.sources ?? [];
       const opened = pageUserOpened.get(pageId) ?? [];
       const mainRel = resolveMainDocRelPath(sourceRel, existingMains(workspaceRoot));
-      if (!opened.includes(mainRel)) {
-        pageUserOpened.set(pageId, [...opened, mainRel]);
-      }
+      pageUserOpened.set(pageId, addUserOpened(opened, mainRel));
       cards = recomputeCards(pageId, loaded);
       sendPageState(pageId, loaded, cards);
     }

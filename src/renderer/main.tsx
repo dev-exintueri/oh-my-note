@@ -34,6 +34,7 @@ declare global {
         read: (relPath: string) => Promise<unknown>;
         write: (relPath: string, content: string) => Promise<unknown>;
         create: (relPath: string, content: string) => Promise<unknown>;
+        open: (pageId: string, relPath: string) => Promise<unknown>;
         tree: () => Promise<unknown>;
       };
       mains: {

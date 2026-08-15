@@ -21,6 +21,7 @@ const EXPECTED_CHANNELS = [
   "docs:read",
   "docs:write",
   "docs:create",
+  "docs:open",
   "docs:tree",
   "mains:respond",
   "rejected:list",
