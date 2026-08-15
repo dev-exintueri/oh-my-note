@@ -47,4 +47,26 @@ describe("scanFrontendSources", () => {
     expect(existsSync(join(docs, "src/Home.md"))).toBe(false);
     expect(result.created).toEqual([]);
   });
+
+  it("returns created rel paths for written mirror files", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-scan-"));
+    const fe = join(root, "fe");
+    const docs = join(root, "docs");
+    mkdirSync(join(fe, "src"), { recursive: true });
+    mkdirSync(join(docs, "src"), { recursive: true });
+    writeFileSync(join(fe, "src/Home.tsx"), "export const Home = () => null;\n");
+    writeFileSync(join(docs, "src/Home.md"), "---\nsource: src/Other.tsx\n---\n");
+    const result = scanFrontendSources({
+      frontendRoot: fe,
+      docsRoot: docs,
+      createExt: DEFAULT_CREATE_EXT,
+      rejectExt: DEFAULT_REJECT_EXT,
+      ignore: [],
+      rejectedMains: [],
+    });
+    expect(result.created).toEqual(["src/Home.tsx"]);
+    expect(result.createdRels).toEqual(["src/Home.tsx.md"]);
+    expect(existsSync(join(docs, result.createdRels[0]!))).toBe(true);
+    expect(existsSync(join(docs, "src/Home.md"))).toBe(true);
+  });
 });

@@ -14,7 +14,7 @@ export function scanFrontendSources(args: {
   rejectExt: string[];
   ignore: string[];
   rejectedMains: string[];
-}): { created: string[]; rejectedMains: string[] } {
+}): { created: string[]; createdRels: string[]; rejectedMains: string[] } {
   const sources = listFrontendFiles(args.frontendRoot, args.ignore);
   const existing: { relPath: string; sourceRel: string }[] = [];
   const knownMains = new Set<string>();
@@ -43,6 +43,7 @@ export function scanFrontendSources(args: {
   });
 
   const created: string[] = [];
+  const createdRels: string[] = [];
   for (const src of planned.create) {
     const rel = resolveMainDocRelPath(src, existing);
     const abs = join(args.docsRoot, rel);
@@ -55,11 +56,12 @@ export function scanFrontendSources(args: {
     }
     existing.push({ relPath: rel, sourceRel: toPosix(src) });
     created.push(src);
+    createdRels.push(rel);
   }
 
   let rejectedMains = args.rejectedMains;
   for (const src of planned.reject) {
     rejectedMains = addRejected(rejectedMains, src);
   }
-  return { created, rejectedMains };
+  return { created, createdRels, rejectedMains };
 }

@@ -166,10 +166,7 @@ function runFrontendScan(): void {
   });
   local = { ...local, rejectedMains: result.rejectedMains };
   writeLocal(workspaceRoot, local);
-  const existing = existingMains(workspaceRoot);
-  for (const src of result.created) {
-    const owner = existing.find((e) => toPosix(e.sourceRel) === toPosix(src));
-    const rel = owner?.relPath ?? resolveMainDocRelPath(src, existing);
+  for (const rel of result.createdRels) {
     const abs = join(workspaceRoot, rel);
     watcher.markSelfWrite(abs);
     try {
