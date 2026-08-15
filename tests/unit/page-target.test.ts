@@ -104,6 +104,17 @@ describe("resolvePageTarget", () => {
       error: null,
     });
   });
+
+  it("does not keep file:// as displayPath when the file is missing and origin is set", () => {
+    const root = frontend();
+    const href = pathToFileURL(join(root, "missing.tsx")).href;
+    const plan = planSessionLoad({
+      frontendRoot: root,
+      path: href,
+      origin: "http://127.0.0.1:5173",
+    });
+    expect(plan.displayPath.startsWith("file:")).toBe(false);
+  });
 });
 
 describe("mergeLoadedSources", () => {

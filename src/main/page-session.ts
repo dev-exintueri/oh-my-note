@@ -155,6 +155,8 @@ export class PageSessionManager {
     session.forcedSource = plan.forcedSource;
     if (plan.error) {
       session.sources = [];
+      this.onSources(session.id, []);
+      void session.view.webContents.loadURL("about:blank");
       this.onError?.(session.id, plan.error);
       return;
     }

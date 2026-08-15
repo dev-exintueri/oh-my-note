@@ -121,7 +121,7 @@ export function App() {
   const [guideQuery, setGuideQuery] = useState("");
   const [guideItems, setGuideItems] = useState<GuideItem[]>([]);
   const [railPanel, setRailPanel] = useState<RailPanel | null>(null);
-  const [pageError, setPageError] = useState<string | null>(null);
+  const [pageErrorById, setPageErrorById] = useState<Record<string, string>>({});
   const activeIdRef = useRef(activeId);
   const dialogPageIdRef = useRef(dialogPageId);
   const cardsRef = useRef(cards);
@@ -149,7 +149,6 @@ export function App() {
   function selectPage(id: string): void {
     activeIdRef.current = id;
     setActiveId(id);
-    setPageError(null);
   }
 
   function applyServerCards(pageId: string, next: DocCardModel[]): void {
@@ -309,7 +308,12 @@ export function App() {
 
   async function setActivePath(path: string): Promise<void> {
     const id = activeIdRef.current;
-    setPageError(null);
+    setPageErrorById((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
     setPages((current) => current.map((page) => (page.id === id ? { ...page, path } : page)));
     const result = await window.api.page.setPath(id, path);
     const rec = result && typeof result === "object" ? (result as { path?: string }) : null;
@@ -568,9 +572,11 @@ export function App() {
     const offPageError = window.api.on("events:page-error", (payload) => {
       const rec = asRecord(payload);
       if (!rec || typeof rec.pageId !== "string" || typeof rec.reason !== "string") return;
-      if (rec.pageId !== activeIdRef.current) return;
+      const pageId = rec.pageId;
       const message = PAGE_ERROR_MESSAGES[rec.reason];
-      if (message) setPageError(message);
+      if (message) {
+        setPageErrorById((current) => ({ ...current, [pageId]: message }));
+      }
     });
     const offMenu = window.api.on("events:menu-command", (payload) => {
       const rec = asRecord(payload);
@@ -665,6 +671,7 @@ export function App() {
     setReloadTokens({});
     setScrollToRel(null);
     setActiveCard(null);
+    setPageErrorById({});
   }
 
   return (
@@ -749,7 +756,7 @@ export function App() {
           <>
             <BrowserPane
               path={active.path}
-              error={pageError}
+              error={pageErrorById[active.id] ?? null}
               onPathChange={(path) => {
                 void setActivePath(path);
               }}

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,5 +21,22 @@ describe("listFrontendFiles", () => {
 
   it("returns [] when the root is missing", () => {
     expect(listFrontendFiles(join(tmpdir(), "omn-missing-fe"), [])).toEqual([]);
+  });
+
+  it("skips a directory whose relative path matches an ignore glob", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ft-ign-"));
+    mkdirSync(join(root, "build"), { recursive: true });
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "build", "out.ts"), "export {}");
+    writeFileSync(join(root, "src", "app.ts"), "export {}");
+    expect(listFrontendFiles(root, ["build"])).toEqual(["src/app.ts"]);
+  });
+
+  it("does not follow directory symlinks", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ft-link-"));
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "a.ts"), "export {}");
+    symlinkSync(join(root, "src"), join(root, "loop"));
+    expect(listFrontendFiles(root, []).sort()).toEqual(["src/a.ts"]);
   });
 });

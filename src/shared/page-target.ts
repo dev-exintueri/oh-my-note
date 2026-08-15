@@ -88,9 +88,20 @@ function resolveExisting(abs: string, root: string, origin: string, raw: string)
   return { kind: "none", reason: "no-target" };
 }
 
-export function displayPathFor(target: PageTarget, rawPath: string): string {
+export function displayPathFor(target: PageTarget, rawPath: string, frontendRoot = ""): string {
   if (target.kind === "file") return `/${target.sourceRel}`;
-  if (rawPath.startsWith("file:")) return rawPath;
+  if (rawPath.startsWith("file:")) {
+    const abs = asLocalAbs(rawPath);
+    const root = frontendRoot.trim();
+    if (abs && root) {
+      const resolvedRoot = resolve(root);
+      if (isInsideOrRoot(abs, resolvedRoot)) {
+        const rel = toPosix(relative(resolvedRoot, abs));
+        return normalizePagePath(rel || "/");
+      }
+    }
+    return "/";
+  }
   return normalizePagePath(rawPath || "/");
 }
 
@@ -105,7 +116,7 @@ export function planSessionLoad(input: {
   error: "outside-root" | "no-target" | null;
 } {
   const target = resolvePageTarget(input);
-  const displayPath = displayPathFor(target, input.path);
+  const displayPath = displayPathFor(target, input.path, input.frontendRoot);
   if (target.kind === "file") {
     return { displayPath, loadUrl: target.url, forcedSource: target.sourceRel, error: null };
   }
