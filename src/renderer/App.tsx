@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPathForBrokenWiki, resolveWikiTarget } from "../shared/wiki";
 import { isActivePageEvent } from "../shared/page-events";
+import { absMatchesRel } from "../shared/path-match";
 import {
   addUserOpened,
   mergeUserCards,
@@ -22,12 +23,6 @@ const FIRST_PAGE: PageTab = { id: "page-1", path: "/" };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
-}
-
-function absMatchesRel(absPath: string, relPath: string): boolean {
-  const abs = absPath.replaceAll("\\", "/");
-  const rel = relPath.replaceAll("\\", "/");
-  return abs === rel || abs.endsWith(`/${rel}`);
 }
 
 function dropRelFromAllPages(
@@ -60,12 +55,20 @@ export function App() {
   const dirtyRef = useRef(dirtyByRel);
   const userOpenedByPageRef = useRef(userOpenedByPage);
   const externalRelRef = useRef(externalRel);
+  const discardPendingWritesRef = useRef(false);
+  const workspaceRootRef = useRef<string | null>(null);
   const active = pages.find((page) => page.id === activeId) ?? pages[0];
 
   cardsRef.current = cards;
   dirtyRef.current = dirtyByRel;
   userOpenedByPageRef.current = userOpenedByPage;
   externalRelRef.current = externalRel;
+
+  useEffect(() => {
+    if (cards.length === 0 && discardPendingWritesRef.current) {
+      discardPendingWritesRef.current = false;
+    }
+  }, [cards.length]);
 
   function selectPage(id: string): void {
     activeIdRef.current = id;
@@ -117,7 +120,9 @@ export function App() {
     });
     const offDocChange = window.api.on("events:doc-change", (absPath) => {
       if (typeof absPath !== "string") return;
-      const match = cardsRef.current.find((card) => absMatchesRel(absPath, card.relPath));
+      const match = cardsRef.current.find((card) =>
+        absMatchesRel(absPath, card.relPath, workspaceRootRef.current)
+      );
       if (!match) return;
       if (dirtyRef.current[match.relPath]) {
         setExternalRel(match.relPath);
@@ -130,7 +135,9 @@ export function App() {
     });
     const offDocDelete = window.api.on("events:doc-delete", (absPath) => {
       if (typeof absPath !== "string") return;
-      const match = cardsRef.current.find((card) => absMatchesRel(absPath, card.relPath));
+      const match = cardsRef.current.find((card) =>
+        absMatchesRel(absPath, card.relPath, workspaceRootRef.current)
+      );
       if (!match) return;
       setCards((current) => current.filter((card) => card.relPath !== match.relPath));
       setUserOpenedByPage((current) => {
@@ -204,13 +211,22 @@ export function App() {
     setScrollToRel(relPath);
   }
 
-  function onWorkspaceReplaced(): void {
+  function onWorkspaceReplaced(root?: string): void {
+    // Cancel pending card flushes so they cannot write into the new vault.
+    discardPendingWritesRef.current = true;
+    workspaceRootRef.current = typeof root === "string" ? root : null;
     setTitleEpoch((n) => n + 1);
     setCards([]);
     setUserOpenedByPage({});
+    userOpenedByPageRef.current = {};
     setMissing(null);
     setDialogPageId(null);
     setExternalRel(null);
+    setDirtyByRel({});
+    dirtyRef.current = {};
+    setReloadTokens({});
+    setScrollToRel(null);
+    setActiveCard(null);
   }
 
   return (
@@ -220,13 +236,17 @@ export function App() {
         onOpen={() => {
           void window.api.workspace.open().then((result) => {
             const rec = asRecord(result);
-            if (rec?.ok === true) onWorkspaceReplaced();
+            if (rec?.ok === true) {
+              onWorkspaceReplaced(typeof rec.root === "string" ? rec.root : undefined);
+            }
           });
         }}
         onWizardSubmit={(payload) => {
           void window.api.workspace.new(payload).then((result) => {
             const rec = asRecord(result);
-            if (rec?.ok === true) onWorkspaceReplaced();
+            if (rec?.ok === true) {
+              onWorkspaceReplaced(typeof rec.root === "string" ? rec.root : undefined);
+            }
           });
         }}
         onServerStart={() => {
@@ -279,6 +299,7 @@ export function App() {
         <DocCardStack
           cards={cards}
           reloadTokens={reloadTokens}
+          discardPendingWritesRef={discardPendingWritesRef}
           onActiveChange={onActiveChange}
           onDirtyChange={onDirtyChange}
           onWikiClick={(target, broken) => {

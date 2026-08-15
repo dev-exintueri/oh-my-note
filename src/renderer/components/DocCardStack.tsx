@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MutableRefObject } from "react";
 import type { DocCard as DocCardModel } from "../../shared/types";
 import { activeCardId } from "../../shared/active-card";
 import { DocCard } from "./DocCard";
@@ -15,6 +15,7 @@ function sourceRelOf(card: DocCardModel): string | undefined {
 export function DocCardStack(props: {
   cards: DocCardModel[];
   reloadTokens?: Record<string, number>;
+  discardPendingWritesRef?: MutableRefObject<boolean>;
   onActiveChange?: (id: string | null) => void;
   onDirtyChange?: (relPath: string, dirty: boolean) => void;
   onWikiClick?: (target: string, broken: boolean) => void;
@@ -77,6 +78,7 @@ export function DocCardStack(props: {
             sourceRel={sourceRelOf(card)}
             files={files}
             reloadToken={props.reloadTokens?.[card.relPath] ?? 0}
+            discardPendingWritesRef={props.discardPendingWritesRef}
             onDirtyChange={(dirty) => props.onDirtyChange?.(card.relPath, dirty)}
             onWikiClick={props.onWikiClick}
           />

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ensureSourceFrontmatter } from "../../shared/main-doc";
-import { createDebouncedWrite } from "../lib/debounced-doc-write";
+import { createDebouncedWrite, runUnmountWrite } from "../lib/debounced-doc-write";
 import { MdEditor, type MdEditorMode } from "./MdEditor";
 
 const MODE_CYCLE: MdEditorMode[] = ["source", "preview", "split"];
@@ -12,6 +12,7 @@ export function DocCard(props: {
   sourceRel?: string;
   files?: string[];
   reloadToken?: number;
+  discardPendingWritesRef?: MutableRefObject<boolean>;
   onDirtyChange?: (dirty: boolean) => void;
   onWikiClick?: (target: string, broken: boolean) => void;
 }) {
@@ -24,6 +25,7 @@ export function DocCard(props: {
   const relPathRef = useRef(props.relPath);
   const sourceRelRef = useRef(props.sourceRel);
   const onDirtyChangeRef = useRef(props.onDirtyChange);
+  const discardPendingWritesRef = props.discardPendingWritesRef;
   relPathRef.current = props.relPath;
   sourceRelRef.current = props.sourceRel;
   onDirtyChangeRef.current = props.onDirtyChange;
@@ -68,9 +70,9 @@ export function DocCard(props: {
 
   useEffect(() => {
     return () => {
-      debouncedWrite.flush();
+      runUnmountWrite(debouncedWrite, discardPendingWritesRef?.current === true);
     };
-  }, [debouncedWrite]);
+  }, [debouncedWrite, discardPendingWritesRef]);
 
   function cycleMode(): void {
     setMode((current) => {

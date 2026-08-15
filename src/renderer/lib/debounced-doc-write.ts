@@ -48,3 +48,9 @@ export function createDebouncedWrite(options: {
     },
   };
 }
+
+/** On unmount: flush pending edits, or cancel them when replacing the workspace. */
+export function runUnmountWrite(debounced: DebouncedWrite, discardPending: boolean): void {
+  if (discardPending) debounced.cancel();
+  else debounced.flush();
+}
