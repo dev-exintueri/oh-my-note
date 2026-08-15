@@ -3,7 +3,7 @@ export type DocReason =
   | { type: "wiki-hop"; fromRel: string; toRel: string }
   | { type: "user" };
 
-export type DocCard = { relPath: string; reasons: DocReason[] };
+export type DocCard = { relPath: string; reasons: DocReason[]; backlinks: string[] };
 
 export type SharedSettings = {
   frontend: {

@@ -12,7 +12,7 @@ import {
   isActivePageEvent,
   updatePendingMains
 } from "../shared/page-events";
-import { addUserOpened, forgetDocRel } from "../shared/page-user-opened";
+import { forgetDocRel } from "../shared/page-user-opened";
 import { addRejected, missingMainSources, removeRejected } from "../shared/rejected-mains";
 import { addRecentDoc, addRecentPage, emptyRecents } from "../shared/recents";
 import { isThemePref } from "../shared/theme";
@@ -61,7 +61,6 @@ let local: LocalSettings | null = null;
 const server = new DevServer();
 const watcher = new WorkspaceWatcher();
 const pageCards = new Map<string, DocCard[]>();
-const pageUserOpened = new Map<string, string[]>();
 let pendingByPage = new Map<string, string[]>();
 let dialogPageId: string | null = null;
 
@@ -89,7 +88,7 @@ function relFromAbs(absPath: string): string | null {
 watcher.on("doc-change", (absPath) => send("events:doc-change", absPath));
 watcher.on("doc-delete", (absPath) => {
   const rel = relFromAbs(absPath);
-  if (rel) forgetDocRel(pageCards, pageUserOpened, rel);
+  if (rel) forgetDocRel(pageCards, rel);
   send("events:doc-delete", absPath);
 });
 server.onLog((chunk) => send("events:server-log", chunk));
@@ -126,7 +125,6 @@ function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: Lo
   shared = nextShared;
   local = nextLocal;
   pageCards.clear();
-  pageUserOpened.clear();
   pendingByPage = new Map();
   dialogPageId = null;
   pages.configure({
@@ -226,7 +224,6 @@ function recomputeCards(pageId: string, sources: string[]): DocCard[] {
     loadedSources: sources,
     mains,
     wikiHops: wikiHopsFor(mains, root),
-    userOpened: pageUserOpened.get(pageId) ?? [],
   });
   pageCards.set(pageId, cards);
   return cards;
@@ -446,7 +443,6 @@ function registerIpc(): void {
     }
     pages.close(id);
     pageCards.delete(id);
-    pageUserOpened.delete(id);
   });
   ipcMain.handle("page:activate", async (_event, id: string) => {
     pages.activate(id);
@@ -477,9 +473,7 @@ function registerIpc(): void {
     writeFileSync(abs, content, "utf8");
     watcher.markSelfWrite(abs);
   });
-  ipcMain.handle("docs:open", async (_event, pageId: string, relPath: string) => {
-    const opened = pageUserOpened.get(pageId) ?? [];
-    pageUserOpened.set(pageId, addUserOpened(opened, relPath));
+  ipcMain.handle("docs:open", async (_event, pageId: string, _relPath: string) => {
     const loaded = pages.get(pageId)?.sources ?? [];
     const cards = recomputeCards(pageId, loaded);
     sendPageState(pageId, loaded, cards);
@@ -540,9 +534,6 @@ function registerIpc(): void {
     let cards: DocCard[] = [];
     if (pageId) {
       const loaded = pages.get(pageId)?.sources ?? [];
-      const opened = pageUserOpened.get(pageId) ?? [];
-      const mainRel = resolveMainDocRelPath(sourceRel, existingMains(workspaceRoot));
-      pageUserOpened.set(pageId, addUserOpened(opened, mainRel));
       cards = recomputeCards(pageId, loaded);
       sendPageState(pageId, loaded, cards);
     }

@@ -2,13 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPathForBrokenWiki, resolveWikiTarget } from "../shared/wiki";
 import { isActivePageEvent } from "../shared/page-events";
 import { absMatchesRel } from "../shared/path-match";
-import {
-  addUserOpened,
-  mergeUserCards,
-  removeUserOpened,
-  setUserOpenedForPage,
-  userOpenedForPage,
-} from "../shared/page-user-opened";
 import type { DocCard as DocCardModel } from "../shared/types";
 import { armDiscardPendingWrites } from "./lib/debounced-doc-write";
 import { formatIgnore, parseIgnoreText } from "../shared/settings-form";
@@ -45,17 +38,6 @@ function folderNameFromRoot(root: string): string {
   const trimmed = root.replace(/[/\\]+$/, "");
   const parts = trimmed.split(/[/\\]/);
   return parts[parts.length - 1] || root;
-}
-
-function dropRelFromAllPages(
-  byPage: Record<string, string[]>,
-  relPath: string
-): Record<string, string[]> {
-  const next: Record<string, string[]> = {};
-  for (const [pageId, list] of Object.entries(byPage)) {
-    next[pageId] = removeUserOpened(list, relPath);
-  }
-  return next;
 }
 
 const emptySettings: SettingsValues = {
@@ -99,7 +81,6 @@ export function App() {
   const [pages, setPages] = useState<PageTab[]>([FIRST_PAGE]);
   const [activeId, setActiveId] = useState(FIRST_PAGE.id);
   const [cards, setCards] = useState<DocCardModel[]>([]);
-  const [userOpenedByPage, setUserOpenedByPage] = useState<Record<string, string[]>>({});
   const [missing, setMissing] = useState<string[] | null>(null);
   const [dialogPageId, setDialogPageId] = useState<string | null>(null);
   const [activeCard, setActiveCard] = useState<string | null>(null);
@@ -126,7 +107,6 @@ export function App() {
   const dialogPageIdRef = useRef(dialogPageId);
   const cardsRef = useRef(cards);
   const dirtyRef = useRef(dirtyByRel);
-  const userOpenedByPageRef = useRef(userOpenedByPage);
   const externalRelRef = useRef(externalRel);
   const discardPendingWritesRef = useRef(false);
   const workspaceRootRef = useRef<string | null>(null);
@@ -139,7 +119,6 @@ export function App() {
 
   cardsRef.current = cards;
   dirtyRef.current = dirtyByRel;
-  userOpenedByPageRef.current = userOpenedByPage;
   externalRelRef.current = externalRel;
   settingsValuesRef.current = settingsValues;
   pendingRootRef.current = pendingRoot;
@@ -151,9 +130,8 @@ export function App() {
     setActiveId(id);
   }
 
-  function applyServerCards(pageId: string, next: DocCardModel[]): void {
-    const opened = userOpenedForPage(userOpenedByPageRef.current, pageId);
-    setCards(mergeUserCards(next, opened));
+  function applyServerCards(_pageId: string, next: DocCardModel[]): void {
+    setCards(next);
   }
 
   const onDirtyChange = useCallback((relPath: string, dirty: boolean) => {
@@ -327,19 +305,6 @@ export function App() {
 
   async function openUserDoc(relPath: string): Promise<void> {
     const pageId = activeIdRef.current;
-    setUserOpenedByPage((current) => {
-      const next = setUserOpenedForPage(
-        current,
-        pageId,
-        addUserOpened(userOpenedForPage(current, pageId), relPath)
-      );
-      userOpenedByPageRef.current = next;
-      return next;
-    });
-    setCards((current) => {
-      if (current.some((card) => card.relPath === relPath)) return current;
-      return [...current, { relPath, reasons: [{ type: "user" }] }];
-    });
     if (typeof window.api?.docs?.open === "function") {
       const result = await window.api.docs.open(pageId, relPath);
       const rec = asRecord(result);
@@ -554,11 +519,6 @@ export function App() {
       );
       if (!match) return;
       setCards((current) => current.filter((card) => card.relPath !== match.relPath));
-      setUserOpenedByPage((current) => {
-        const next = dropRelFromAllPages(current, match.relPath);
-        userOpenedByPageRef.current = next;
-        return next;
-      });
       setDirtyByRel((current) => {
         const next = { ...current };
         delete next[match.relPath];
@@ -661,8 +621,6 @@ export function App() {
     setServerRunning(false);
     setTitleEpoch((n) => n + 1);
     setCards([]);
-    setUserOpenedByPage({});
-    userOpenedByPageRef.current = {};
     setMissing(null);
     setDialogPageId(null);
     setExternalRel(null);
@@ -717,11 +675,6 @@ export function App() {
           if (pages.length <= 1) return;
           const remaining = pages.filter((page) => page.id !== id);
           setPages(remaining);
-          setUserOpenedByPage((current) => {
-            const next = { ...current };
-            delete next[id];
-            return next;
-          });
           if (id === activeId) {
             selectPage(remaining[0].id);
             void window.api.page.activate(remaining[0].id);

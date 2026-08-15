@@ -3,7 +3,6 @@ import type { DocCard } from "../../src/shared/types";
 import {
   addUserOpened,
   forgetDocRel,
-  mergeUserCards,
   removeUserOpened,
   setUserOpenedForPage,
   userOpenedForPage,
@@ -19,35 +18,25 @@ describe("per-page userOpened", () => {
     expect(userOpenedForPage(byPage, "page-2")).toEqual(["notes/b.md"]);
     expect(userOpenedForPage(byPage, "page-3")).toEqual([]);
   });
-
-  it("merges only the active page's user-opened cards onto server cards", () => {
-    const server: DocCard[] = [{ relPath: "src/Home.md", reasons: [{ type: "main", sourceRel: "src/Home.tsx" }] }];
-    const page1 = mergeUserCards(server, ["notes/a.md"]);
-    const page2 = mergeUserCards(server, ["notes/b.md"]);
-
-    expect(page1.map((c) => c.relPath)).toEqual(["src/Home.md", "notes/a.md"]);
-    expect(page2.map((c) => c.relPath)).toEqual(["src/Home.md", "notes/b.md"]);
-    expect(page1.some((c) => c.relPath === "notes/b.md")).toBe(false);
-  });
 });
 
 describe("forgetDocRel", () => {
-  it("drops a deleted path from every page's cards and userOpened", () => {
+  it("drops a deleted path from every page's cards", () => {
     const pageCards = new Map<string, DocCard[]>([
-      ["page-1", [{ relPath: "gone.md", reasons: [{ type: "user" }] }, { relPath: "keep.md", reasons: [{ type: "user" }] }]],
-      ["page-2", [{ relPath: "gone.md", reasons: [{ type: "user" }] }]],
-    ]);
-    const pageUserOpened = new Map<string, string[]>([
-      ["page-1", ["gone.md", "keep.md"]],
-      ["page-2", ["gone.md"]],
+      [
+        "page-1",
+        [
+          { relPath: "gone.md", reasons: [{ type: "user" }], backlinks: [] },
+          { relPath: "keep.md", reasons: [{ type: "user" }], backlinks: [] },
+        ],
+      ],
+      ["page-2", [{ relPath: "gone.md", reasons: [{ type: "user" }], backlinks: [] }]],
     ]);
 
-    forgetDocRel(pageCards, pageUserOpened, "gone.md");
+    forgetDocRel(pageCards, "gone.md");
 
     expect(pageCards.get("page-1")?.map((c) => c.relPath)).toEqual(["keep.md"]);
     expect(pageCards.get("page-2")).toEqual([]);
-    expect(pageUserOpened.get("page-1")).toEqual(["keep.md"]);
-    expect(pageUserOpened.get("page-2")).toEqual([]);
   });
 });
 

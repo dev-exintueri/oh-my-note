@@ -1,3 +1,4 @@
+import { incoming, type DocGraph } from "./doc-graph";
 import type { DocCard, DocReason } from "./types";
 
 export type GroupInput = {
@@ -5,7 +6,6 @@ export type GroupInput = {
   loadedSources: string[];
   mains: Map<string, string>;
   wikiHops: { fromRel: string; toRel: string }[];
-  userOpened: string[];
 };
 
 function pushReason(map: Map<string, DocReason[]>, rel: string, reason: DocReason) {
@@ -27,10 +27,17 @@ export function recomputeGroup(input: GroupInput): { cards: DocCard[]; closed: s
     if (main) add(main, { type: "main", sourceRel: src });
   }
   for (const hop of input.wikiHops) add(hop.toRel, { type: "wiki-hop", fromRel: hop.fromRel, toRel: hop.toRel });
-  for (const rel of input.userOpened) add(rel, { type: "user" });
 
-  const cards: DocCard[] = order.map((relPath) => ({ relPath, reasons: reasons.get(relPath) ?? [] }));
+  const cards: DocCard[] = order.map((relPath) => ({
+    relPath,
+    reasons: reasons.get(relPath) ?? [],
+    backlinks: [],
+  }));
   const next = new Set(order);
   const closed = input.previous.map((c) => c.relPath).filter((p) => !next.has(p));
   return { cards, closed };
+}
+
+export function withBacklinks(cards: DocCard[], graph: DocGraph): DocCard[] {
+  return cards.map((card) => ({ ...card, backlinks: incoming(graph, card.relPath) }));
 }
