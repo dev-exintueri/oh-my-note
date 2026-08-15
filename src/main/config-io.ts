@@ -78,6 +78,23 @@ export function parseSharedSettings(raw: unknown): SharedSettings {
   };
 }
 
+export function mergeSharedSettingsPatch(
+  current: SharedSettings,
+  patch: Partial<SharedSettings["frontend"]>
+): SharedSettings {
+  const ignore = Array.isArray(patch.ignore)
+    ? patch.ignore.filter((item): item is string => typeof item === "string")
+    : current.frontend.ignore;
+  return {
+    frontend: {
+      githubUrl: isNonEmptyString(patch.githubUrl) ? patch.githubUrl : current.frontend.githubUrl,
+      startCommand: isNonEmptyString(patch.startCommand) ? patch.startCommand : current.frontend.startCommand,
+      origin: isNonEmptyString(patch.origin) ? patch.origin : current.frontend.origin,
+      ignore,
+    },
+  };
+}
+
 export function parseLocalSettings(raw: unknown): LocalSettings {
   const rec = asRecord(raw);
   if (!rec) invalid();

@@ -20,7 +20,7 @@ import { parseUiSettings, writeUiSettings } from "../shared/ui-settings";
 import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
 import { readPrefs, writePrefs } from "./app-prefs";
 import { buildAppMenu } from "./app-menu";
-import { DEFAULT_LOCAL, parseSharedSettings, sharedSettingsExists, writeLocal, writeShared } from "./config-io";
+import { DEFAULT_LOCAL, mergeSharedSettingsPatch, sharedSettingsExists, writeLocal, writeShared } from "./config-io";
 import { DevServer } from "./dev-server";
 import { searchMarkdown } from "./docs-search";
 import { WorkspaceWatcher } from "./file-watcher";
@@ -29,7 +29,7 @@ import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend"
 import { PageSessionManager } from "./page-session";
 import { createWorkspace, openWorkspace } from "./workspace";
 import { listVaultMarkdown } from "./vault-md";
-import { attachWorkspaceSession } from "./workspace-session";
+import { attachWorkspaceSession, reattachWatcherIfPathChanged } from "./workspace-session";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -81,15 +81,16 @@ server.onExit((info) => send("events:server-exit", info));
 
 function syncLiveSettings(nextShared: SharedSettings, nextLocal: LocalSettings): void {
   if (!workspaceRoot) return;
+  const previousFrontendPath = local?.frontendPath ?? "";
   shared = nextShared;
   local = nextLocal;
   writeShared(workspaceRoot, nextShared);
   writeLocal(workspaceRoot, nextLocal);
-  attachWorkspaceSession({
-    server,
+  reattachWatcherIfPathChanged({
     watcher,
     root: workspaceRoot,
-    frontendPath: nextLocal.frontendPath,
+    previousFrontendPath,
+    nextFrontendPath: nextLocal.frontendPath,
   });
   pages.configure({
     origin: nextShared.frontend.origin,
@@ -548,17 +549,7 @@ function registerIpc(): void {
         let nextShared = shared;
         let nextLocal = local;
         if (patch.shared) {
-          const ignore = Array.isArray(patch.shared.ignore)
-            ? patch.shared.ignore.filter((item): item is string => typeof item === "string")
-            : shared.frontend.ignore;
-          nextShared = parseSharedSettings({
-            frontend: {
-              githubUrl: patch.shared.githubUrl,
-              startCommand: patch.shared.startCommand,
-              origin: patch.shared.origin,
-              ignore,
-            },
-          });
+          nextShared = mergeSharedSettingsPatch(shared, patch.shared);
         }
         if (patch.local) {
           nextLocal = {
@@ -571,7 +562,8 @@ function registerIpc(): void {
         }
 
         const frontendPathChanged = typeof patch.local?.frontendPath === "string";
-        const githubUrlChanged = typeof patch.shared?.githubUrl === "string";
+        const githubUrlChanged =
+          typeof patch.shared?.githubUrl === "string" && patch.shared.githubUrl.length > 0;
         if ((frontendPathChanged || githubUrlChanged) && nextLocal.frontendPath.length > 0) {
           const verified = await verifyFrontendPath(nextLocal.frontendPath, nextShared.frontend.githubUrl);
           if (!verified.ok) {

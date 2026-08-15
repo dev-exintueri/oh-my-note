@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readLocal, readShared } from "../../src/main/config-io";
+import { mergeSharedSettingsPatch, readLocal, readShared } from "../../src/main/config-io";
 
 function writeConfig(root: string, name: string, value: unknown): void {
   mkdirSync(join(root, ".config"), { recursive: true });
@@ -54,6 +54,52 @@ describe("readShared", () => {
         startCommand: "npm run dev",
         origin: "http://localhost:5173",
         ignore: [],
+      },
+    });
+  });
+});
+
+describe("mergeSharedSettingsPatch", () => {
+  const current = {
+    frontend: {
+      githubUrl: "https://github.com/org/the-app.git",
+      startCommand: "npm run dev",
+      origin: "http://localhost:5173",
+      ignore: ["dist/**"],
+    },
+  };
+
+  it("skips empty required strings and keeps sibling fields from the patch", () => {
+    expect(
+      mergeSharedSettingsPatch(current, {
+        githubUrl: "",
+        startCommand: "npm start",
+        origin: "",
+        ignore: ["build/**", "coverage/**"],
+      })
+    ).toEqual({
+      frontend: {
+        githubUrl: "https://github.com/org/the-app.git",
+        startCommand: "npm start",
+        origin: "http://localhost:5173",
+        ignore: ["build/**", "coverage/**"],
+      },
+    });
+  });
+
+  it("keeps current ignore when the patch omits it", () => {
+    expect(
+      mergeSharedSettingsPatch(current, {
+        githubUrl: "https://github.com/org/other.git",
+        startCommand: "pnpm dev",
+        origin: "http://localhost:3000",
+      })
+    ).toEqual({
+      frontend: {
+        githubUrl: "https://github.com/org/other.git",
+        startCommand: "pnpm dev",
+        origin: "http://localhost:3000",
+        ignore: ["dist/**"],
       },
     });
   });
