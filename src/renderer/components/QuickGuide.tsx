@@ -27,6 +27,7 @@ export function QuickGuide(props: {
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       props.onClose();
       return;
     }
