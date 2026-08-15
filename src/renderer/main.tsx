@@ -49,10 +49,13 @@ declare global {
         add: (id?: string) => Promise<unknown>;
         close: (id: string) => Promise<unknown>;
         activate: (id: string) => Promise<unknown>;
-        setPath: (id: string, path: string) => Promise<unknown>;
+        setPath: (id: string, path: string) => Promise<{ path: string }>;
       };
       browser: {
         setBounds: (bounds: { x: number; y: number; width: number; height: number }) => void;
+      };
+      frontend: {
+        tree: () => Promise<string[]>;
       };
       docs: {
         read: (relPath: string) => Promise<unknown>;

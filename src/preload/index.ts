@@ -17,6 +17,7 @@ export const API_CHANNELS = [
   "docs:create",
   "docs:open",
   "docs:tree",
+  "frontend:tree",
   "mains:respond",
   "rejected:list",
   "rejected:remove",
@@ -30,6 +31,7 @@ export const API_CHANNELS = [
   "gitFrontend:clone",
   "gitFrontend:pull",
   "events:sources",
+  "events:page-error",
   "events:missing-mains",
   "events:doc-change",
   "events:doc-delete",
@@ -81,6 +83,9 @@ contextBridge.exposeInMainWorld("api", {
   browser: {
     setBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
       ipcRenderer.send("browser:bounds", bounds),
+  },
+  frontend: {
+    tree: () => invoke("frontend:tree") as Promise<string[]>,
   },
   docs: {
     read: (relPath: string) => invoke("docs:read", relPath),

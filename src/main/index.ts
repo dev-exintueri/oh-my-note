@@ -33,6 +33,7 @@ import { searchMarkdown } from "./docs-search";
 import { WorkspaceWatcher } from "./file-watcher";
 import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
+import { listFrontendFiles } from "./frontend-tree";
 import { PageSessionManager } from "./page-session";
 import { createWorkspace, openWorkspace } from "./workspace";
 import { listVaultMarkdown } from "./vault-md";
@@ -61,9 +62,14 @@ const pageUserOpened = new Map<string, string[]>();
 let pendingByPage = new Map<string, string[]>();
 let dialogPageId: string | null = null;
 
-const pages = new PageSessionManager((pageId, sources) => {
-  handleCollectedSources(pageId, sources);
-});
+const pages = new PageSessionManager(
+  (pageId, sources) => {
+    handleCollectedSources(pageId, sources);
+  },
+  (pageId, reason) => {
+    send("events:page-error", { pageId, reason });
+  }
+);
 
 function send(channel: string, ...args: unknown[]): void {
   mainWindow?.webContents.send(channel, ...args);
@@ -397,6 +403,9 @@ function registerIpc(): void {
 
   ipcMain.handle("server:start", async () => {
     if (!local || !shared) throw new Error("NO_WORKSPACE");
+    if (!shared.frontend.startCommand || !shared.frontend.origin) {
+      throw new Error("NO_SERVER_CONFIG");
+    }
     try {
       await server.start(local.frontendPath, shared.frontend.startCommand, shared.frontend.origin);
       pages.loadAll();
@@ -433,6 +442,7 @@ function registerIpc(): void {
   });
   ipcMain.handle("page:setPath", async (_event, id: string, path: string) => {
     pages.setPath(id, path);
+    return { path: pages.get(id)?.path ?? path };
   });
 
   ipcMain.on("browser:bounds", (_event, bounds: { x: number; y: number; width: number; height: number }) => {
@@ -463,6 +473,14 @@ function registerIpc(): void {
     return { pageId, cards };
   });
   ipcMain.handle("docs:tree", async () => listVaultMarkdown(requireRoot()));
+  ipcMain.handle("frontend:tree", async () => {
+    if (!local?.frontendPath) return [];
+    try {
+      return listFrontendFiles(local.frontendPath, shared?.frontend.ignore ?? []);
+    } catch {
+      return [];
+    }
+  });
   ipcMain.handle("docs:search", async (_event, query: string) => {
     if (!workspaceRoot) return [];
     return searchMarkdown(requireRoot(), query);
