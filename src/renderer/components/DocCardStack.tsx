@@ -31,6 +31,10 @@ export function DocCardStack(props: {
     if (!root) return;
     const ratios = ratiosRef.current;
     ratios.clear();
+    if (props.cards.length === 0) {
+      props.onActiveChange?.(null);
+      return;
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {

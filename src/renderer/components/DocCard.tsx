@@ -49,11 +49,14 @@ export function DocCard(props: {
   }, [dirty]);
 
   useEffect(() => {
+    // Import/reload: discard pending local writes so they cannot overwrite disk.
+    debouncedWrite.cancel();
     if (!props.relPath || typeof window.api?.docs?.read !== "function") return;
     let cancelled = false;
     void window.api.docs.read(props.relPath).then((content) => {
       if (cancelled) return;
       if (typeof content === "string") {
+        debouncedWrite.cancel();
         setValue(content);
         setSynced(content);
       }
@@ -61,7 +64,7 @@ export function DocCard(props: {
     return () => {
       cancelled = true;
     };
-  }, [props.relPath, props.reloadToken]);
+  }, [props.relPath, props.reloadToken, debouncedWrite]);
 
   useEffect(() => {
     return () => {

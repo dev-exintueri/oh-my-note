@@ -2,6 +2,8 @@ export type DebouncedWrite = {
   schedule(content: string): void;
   /** Write any pending content immediately and clear the timer. */
   flush(): void;
+  /** Discard pending content and clear the timer without writing. */
+  cancel(): void;
 };
 
 export function createDebouncedWrite(options: {
@@ -10,12 +12,17 @@ export function createDebouncedWrite(options: {
 }): DebouncedWrite {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending: string | null = null;
+  let generation = 0;
 
-  const flush = (): void => {
+  const clearTimer = (): void => {
     if (timer != null) {
       clearTimeout(timer);
       timer = null;
     }
+  };
+
+  const flush = (): void => {
+    clearTimer();
     if (pending == null) return;
     const content = pending;
     pending = null;
@@ -25,9 +32,19 @@ export function createDebouncedWrite(options: {
   return {
     schedule(content: string): void {
       pending = content;
-      if (timer != null) clearTimeout(timer);
-      timer = setTimeout(flush, options.delayMs);
+      clearTimer();
+      const gen = generation;
+      timer = setTimeout(() => {
+        timer = null;
+        if (gen !== generation) return;
+        flush();
+      }, options.delayMs);
     },
     flush,
+    cancel(): void {
+      clearTimer();
+      pending = null;
+      generation += 1;
+    },
   };
 }

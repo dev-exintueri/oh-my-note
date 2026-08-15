@@ -36,4 +36,36 @@ describe("createDebouncedWrite", () => {
     vi.advanceTimersByTime(400);
     expect(writes).toEqual(["b"]);
   });
+
+  it("cancel discards pending content so flush and timer write nothing", () => {
+    vi.useFakeTimers();
+    const writes: string[] = [];
+    const debounced = createDebouncedWrite({
+      delayMs: 400,
+      write: (content) => writes.push(content),
+    });
+
+    debounced.schedule("stale local edit");
+    debounced.cancel();
+    debounced.flush();
+    vi.advanceTimersByTime(400);
+
+    expect(writes).toEqual([]);
+  });
+
+  it("cancel does not block a later schedule from writing", () => {
+    vi.useFakeTimers();
+    const writes: string[] = [];
+    const debounced = createDebouncedWrite({
+      delayMs: 400,
+      write: (content) => writes.push(content),
+    });
+
+    debounced.schedule("old");
+    debounced.cancel();
+    debounced.schedule("new");
+    vi.advanceTimersByTime(400);
+
+    expect(writes).toEqual(["new"]);
+  });
 });

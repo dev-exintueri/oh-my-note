@@ -78,6 +78,10 @@ function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: Lo
   workspaceRoot = root;
   shared = nextShared;
   local = nextLocal;
+  pageCards.clear();
+  pageUserOpened.clear();
+  pendingByPage = new Map();
+  dialogPageId = null;
   pages.configure({
     origin: nextShared.frontend.origin,
     frontendRoot: nextLocal.frontendPath,
