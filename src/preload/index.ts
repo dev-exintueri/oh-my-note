@@ -14,6 +14,7 @@ export const API_CHANNELS = [
   "page:setPath",
   "docs:read",
   "docs:write",
+  "docs:apply",
   "docs:create",
   "docs:open",
   "docs:tree",
@@ -90,6 +91,7 @@ contextBridge.exposeInMainWorld("api", {
   docs: {
     read: (relPath: string) => invoke("docs:read", relPath),
     write: (relPath: string, content: string) => invoke("docs:write", relPath, content),
+    apply: (relPath: string, content: string) => invoke("docs:apply", relPath, content),
     create: (relPath: string, content: string) => invoke("docs:create", relPath, content),
     open: (pageId: string, relPath: string) => invoke("docs:open", pageId, relPath),
     tree: () => invoke("docs:tree"),

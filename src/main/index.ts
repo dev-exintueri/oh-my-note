@@ -1,9 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
-import { applyDoc, emptyGraph, hopsFromMains, removeDoc } from "../shared/doc-graph";
+import { applyDoc, emptyGraph, ensureWikiTargets, hopsFromMains, removeDoc } from "../shared/doc-graph";
 import { recomputeGroup, withBacklinks } from "../shared/doc-group";
 import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT, parseExtList } from "../shared/ext-rules";
 import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
@@ -586,6 +586,35 @@ function registerIpc(): void {
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, content, "utf8");
     watcher.markSelfWrite(abs);
+    graph = applyDoc(graph, relPath, content);
+    writeGraphFile(requireRoot(), graph);
+    const pageId = pages.getActiveId();
+    if (pageId) {
+      const loaded = pages.get(pageId)?.sources ?? [];
+      const cards = recomputeCards(pageId, loaded);
+      sendPageState(pageId, loaded, cards);
+    }
+  });
+  ipcMain.handle("docs:apply", async (_event, relPath: string, content: string) => {
+    safeDocAbs(relPath);
+    graph = applyDoc(graph, relPath, content);
+    const ensured = ensureWikiTargets(graph, relPath, true);
+    graph = ensured.graph;
+    for (const rel of ensured.created) {
+      const abs = safeDocAbs(rel);
+      const body = `# ${basename(rel, ".md")}\n`;
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, body, "utf8");
+      watcher.markSelfWrite(abs);
+      graph = applyDoc(graph, rel, body);
+    }
+    writeGraphFile(requireRoot(), graph);
+    const pageId = pages.getActiveId();
+    if (!pageId) return { pageId: null, cards: [] };
+    const loaded = pages.get(pageId)?.sources ?? [];
+    const cards = recomputeCards(pageId, loaded);
+    sendPageState(pageId, loaded, cards);
+    return { pageId, cards };
   });
   ipcMain.handle("docs:create", async (_event, relPath: string, content: string) => {
     const abs = safeDocAbs(relPath);

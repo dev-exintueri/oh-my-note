@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Recents } from "../shared/recents";
 import type { ThemePref } from "../shared/theme";
-import type { LocalSettings, SharedSettings } from "../shared/types";
+import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
 import { App } from "./App";
 import "./styles.css";
 
@@ -60,6 +60,7 @@ declare global {
       docs: {
         read: (relPath: string) => Promise<unknown>;
         write: (relPath: string, content: string) => Promise<unknown>;
+        apply: (relPath: string, content: string) => Promise<{ pageId: string | null; cards: DocCard[] }>;
         create: (relPath: string, content: string) => Promise<unknown>;
         open: (pageId: string, relPath: string) => Promise<unknown>;
         tree: () => Promise<unknown>;

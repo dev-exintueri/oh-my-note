@@ -20,6 +20,7 @@ const EXPECTED_CHANNELS = [
   "page:setPath",
   "docs:read",
   "docs:write",
+  "docs:apply",
   "docs:create",
   "docs:open",
   "docs:tree",

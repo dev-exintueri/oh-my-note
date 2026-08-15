@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyDoc,
+  ensureWikiTargets,
   hopsFromMains,
   incoming,
   isOrphan,
@@ -54,5 +55,15 @@ describe("doc-graph", () => {
     ]);
     expect(graph.docs["src/Home.md"].out).toEqual(["Missing.md"]);
     expect(hopsFromMains(graph, ["src/Home.md"])).toEqual([]);
+  });
+
+  it("records new wiki targets and lists them as created", () => {
+    let graph = rebuildGraph([
+      { relPath: "src/Home.md", content: "---\nsource: src/Home.tsx\n---\n# H\n" },
+    ]);
+    graph = applyDoc(graph, "src/Home.md", "---\nsource: src/Home.tsx\n---\n[[Related note]]\n");
+    const result = ensureWikiTargets(graph, "src/Home.md", true);
+    expect(result.created).toEqual(["Related note.md"]);
+    expect(result.graph.docs["Related note.md"].source).toBeNull();
   });
 });

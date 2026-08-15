@@ -50,6 +50,28 @@ export function incoming(graph: DocGraph, relPath: string): string[] {
     .map(([fromRel]) => fromRel);
 }
 
+function noteTitle(relPath: string): string {
+  const base = toPosix(relPath).split("/").pop() ?? relPath;
+  return base.replace(/\.md$/i, "");
+}
+
+export function ensureWikiTargets(
+  graph: DocGraph,
+  fromRel: string,
+  createFiles: boolean
+): { graph: DocGraph; created: string[] } {
+  const node = graph.docs[toPosix(fromRel)];
+  if (!node) return { graph, created: [] };
+  const created: string[] = [];
+  let next = graph;
+  for (const rel of node.out) {
+    if (rel in next.docs) continue;
+    created.push(rel);
+    next = applyDoc(next, rel, `# ${noteTitle(rel)}\n`);
+  }
+  return { graph: next, created: createFiles ? created : [] };
+}
+
 export function hopsFromMains(
   graph: DocGraph,
   mainRels: string[]
