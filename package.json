@@ -13,7 +13,7 @@
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^5.1.4",
-    "electron": "^43.4.0",
+    "electron": "^34.5.8",
     "electron-vite": "^5.0.0",
     "typescript": "^5.9.2",
     "vite": "^7.3.6",

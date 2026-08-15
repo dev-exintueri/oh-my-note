@@ -9,6 +9,7 @@ import { WorkspaceWatcher } from "./file-watcher";
 import { docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
 import { createWorkspace, openWorkspace } from "./workspace";
+import { attachWorkspaceSession } from "./workspace-session";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -36,12 +37,15 @@ watcher.on("doc-delete", (absPath) => send("events:doc-delete", absPath));
 server.onLog((chunk) => send("events:server-log", chunk));
 
 function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: LocalSettings): void {
+  attachWorkspaceSession({
+    server,
+    watcher,
+    root,
+    frontendPath: nextLocal.frontendPath,
+  });
   workspaceRoot = root;
   shared = nextShared;
   local = nextLocal;
-  if (nextLocal.frontendPath) {
-    watcher.watch(root, nextLocal.frontendPath);
-  }
 }
 
 function requireRoot(): string {
