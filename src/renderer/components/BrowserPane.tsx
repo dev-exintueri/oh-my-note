@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 export function BrowserPane(props: {
   path: string;
   onPathChange: (path: string) => void;
+  error: string | null;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(props.path);
@@ -54,6 +55,7 @@ export function BrowserPane(props: {
         onBlur={commit}
         onKeyDown={onKeyDown}
       />
+      {props.error ? <p data-testid="page-error">{props.error}</p> : null}
       <div ref={hostRef} className="browser-placeholder" data-testid="browser-placeholder" />
     </section>
   );

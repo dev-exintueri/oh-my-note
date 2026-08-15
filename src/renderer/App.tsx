@@ -31,6 +31,12 @@ type PageTab = { id: string; path: string };
 
 const FIRST_PAGE: PageTab = { id: "page-1", path: "/" };
 
+const PAGE_ERROR_MESSAGES: Record<string, string> = {
+  "outside-root": "Path is outside the frontend folder",
+  "no-target": "Not a frontend file and no server origin",
+  "load-failed": "Failed to load page",
+};
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
@@ -115,6 +121,7 @@ export function App() {
   const [guideQuery, setGuideQuery] = useState("");
   const [guideItems, setGuideItems] = useState<GuideItem[]>([]);
   const [railPanel, setRailPanel] = useState<RailPanel | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
   const activeIdRef = useRef(activeId);
   const dialogPageIdRef = useRef(dialogPageId);
   const cardsRef = useRef(cards);
@@ -299,12 +306,17 @@ export function App() {
     void window.api.server.stop();
   }
 
-  function setActivePath(path: string): void {
+  async function setActivePath(path: string): Promise<void> {
     const id = activeIdRef.current;
+    setPageError(null);
     setPages((current) => current.map((page) => (page.id === id ? { ...page, path } : page)));
-    void window.api.page.setPath(id, path);
-    if (typeof window.api?.recents?.add === "function") {
-      void window.api.recents.add("page", path);
+    const result = await window.api.page.setPath(id, path);
+    const rec = result && typeof result === "object" ? (result as { path?: string }) : null;
+    if (typeof rec?.path === "string" && rec.path !== path) {
+      setPages((current) => current.map((page) => (page.id === id ? { ...page, path: rec.path as string } : page)));
+    }
+    if (path !== "/") {
+      void window.api.recents.add("page", typeof rec?.path === "string" ? rec.path : path);
     }
   }
 
@@ -402,7 +414,7 @@ export function App() {
   function onPickGuideItem(item: GuideItem): void {
     closeGuide();
     if (item.run.type === "page") {
-      setActivePath(item.run.path);
+      void setActivePath(item.run.path);
       backToWorkbench();
       return;
     }
@@ -432,6 +444,9 @@ export function App() {
         const tree = typeof window.api?.docs?.tree === "function"
           ? await window.api.docs.tree().catch(() => [])
           : [];
+        const sourcesRaw = typeof window.api?.frontend?.tree === "function"
+          ? await window.api.frontend.tree().catch(() => [])
+          : [];
         const recentsRaw = typeof window.api?.recents?.list === "function"
           ? await window.api.recents.list().catch(() => emptyRecents())
           : emptyRecents();
@@ -443,6 +458,9 @@ export function App() {
           rankGuideItems({
             query: guideQuery,
             files: Array.isArray(tree) ? tree.filter((item): item is string => typeof item === "string") : [],
+            sources: Array.isArray(sourcesRaw)
+              ? sourcesRaw.filter((item): item is string => typeof item === "string")
+              : [],
             textHits: Array.isArray(textHits) ? textHits : [],
             recents: parseRecents(recentsRaw),
             commands: visibleGuideCommands({
@@ -546,6 +564,13 @@ export function App() {
     const offServerExit = window.api.on("events:server-exit", () => {
       setServerRunning(false);
     });
+    const offPageError = window.api.on("events:page-error", (payload) => {
+      const rec = asRecord(payload);
+      if (!rec || typeof rec.pageId !== "string" || typeof rec.reason !== "string") return;
+      if (rec.pageId !== activeIdRef.current) return;
+      const message = PAGE_ERROR_MESSAGES[rec.reason];
+      if (message) setPageError(message);
+    });
     const offMenu = window.api.on("events:menu-command", (payload) => {
       const rec = asRecord(payload);
       if (!rec || typeof rec.action !== "string") return;
@@ -575,6 +600,7 @@ export function App() {
       offDocChange();
       offDocDelete();
       offServerExit();
+      offPageError();
       offMenu();
     };
   }, []);
@@ -697,7 +723,14 @@ export function App() {
       />
       )}
       <div className="body">
-        <WorkspaceRail panel={railPanel} onPanelChange={setRailPanel} />
+        <WorkspaceRail
+          panel={railPanel}
+          onPanelChange={setRailPanel}
+          onOpenFrontend={(path) => {
+            backToWorkbench();
+            void setActivePath(path);
+          }}
+        />
         {mode !== "workbench" ? (
           <SettingsView
             mode={mode}
@@ -715,8 +748,9 @@ export function App() {
           <>
             <BrowserPane
               path={active.path}
+              error={pageError}
               onPathChange={(path) => {
-                setActivePath(path);
+                void setActivePath(path);
               }}
             />
             <DocCardStack

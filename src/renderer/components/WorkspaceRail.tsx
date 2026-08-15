@@ -5,9 +5,11 @@ export type RailPanel = "files" | "git" | "rejected" | "logs";
 export function WorkspaceRail(props: {
   panel: RailPanel | null;
   onPanelChange: (panel: RailPanel | null) => void;
+  onOpenFrontend?: (relPath: string) => void;
 }) {
   const panel = props.panel;
   const [files, setFiles] = useState<string[]>([]);
+  const [frontendFiles, setFrontendFiles] = useState<string[]>([]);
   const [rejected, setRejected] = useState<string[]>([]);
   const [logs, setLogs] = useState("");
   const [message, setMessage] = useState("");
@@ -22,9 +24,14 @@ export function WorkspaceRail(props: {
   }
 
   async function refreshFiles(): Promise<void> {
-    if (typeof window.api?.docs?.tree !== "function") return;
-    const tree = await window.api.docs.tree();
-    if (Array.isArray(tree)) setFiles(tree as string[]);
+    if (typeof window.api?.docs?.tree === "function") {
+      const tree = await window.api.docs.tree();
+      if (Array.isArray(tree)) setFiles(tree as string[]);
+    }
+    if (typeof window.api?.frontend?.tree === "function") {
+      const tree = await window.api.frontend.tree();
+      if (Array.isArray(tree)) setFrontendFiles(tree as string[]);
+    }
   }
 
   async function refreshLogs(): Promise<void> {
@@ -84,11 +91,33 @@ export function WorkspaceRail(props: {
       {panel != null && (
         <div className="sidebar" data-panel={panel}>
           {panel === "files" && (
-            <ul className="rail-file-list">
-              {files.map((rel) => (
-                <li key={rel}>{rel}</li>
-              ))}
-            </ul>
+            <>
+              <div data-testid="frontend-tree">
+                <p>Frontend</p>
+                <ul className="rail-file-list">
+                  {frontendFiles.map((rel) => (
+                    <li key={rel}>
+                      <button
+                        type="button"
+                        data-testid="frontend-file"
+                        data-rel={rel}
+                        onClick={() => props.onOpenFrontend?.(`/${rel}`)}
+                      >
+                        {rel}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div data-testid="docs-tree">
+                <p>Docs</p>
+                <ul className="rail-file-list">
+                  {files.map((rel) => (
+                    <li key={rel}>{rel}</li>
+                  ))}
+                </ul>
+              </div>
+            </>
           )}
           {panel === "git" && (
             <form
