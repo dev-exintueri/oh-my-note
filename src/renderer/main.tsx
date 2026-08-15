@@ -1,0 +1,38 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import "./styles.css";
+
+declare global {
+  interface Window {
+    api: {
+      workspace: {
+        new: (payload: {
+          githubUrl: string;
+          startCommand: string;
+          origin: string;
+          frontendPath: string;
+        }) => Promise<unknown>;
+        open: () => Promise<unknown>;
+        state: () => Promise<unknown>;
+      };
+      server: {
+        start: () => Promise<unknown>;
+        stop: () => Promise<unknown>;
+        logs: () => Promise<unknown>;
+      };
+      page: {
+        add: () => Promise<unknown>;
+        close: (id: string) => Promise<unknown>;
+        activate: (id: string) => Promise<unknown>;
+        setPath: (id: string, path: string) => Promise<unknown>;
+      };
+    };
+  }
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);

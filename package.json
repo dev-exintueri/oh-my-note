@@ -1,18 +1,29 @@
 {
   "name": "my-app-note",
   "type": "module",
+  "main": "./out/main/index.js",
   "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "devDependencies": {
     "@types/picomatch": "^4.0.3",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^5.1.4",
+    "electron": "^43.4.0",
+    "electron-vite": "^5.0.0",
     "typescript": "^5.9.2",
+    "vite": "^7.3.6",
     "vitest": "^3.2.4"
   },
   "dependencies": {
     "chokidar": "^5.0.0",
     "picomatch": "^4.0.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "simple-git": "^3.36.0",
     "tree-kill": "^1.2.2"
   }
