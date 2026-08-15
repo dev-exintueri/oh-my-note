@@ -565,6 +565,7 @@ export function App() {
         absMatchesRel(absPath, card.relPath, workspaceRootRef.current)
       );
       if (!match) return;
+      armDiscardPendingWrites(discardPendingWritesRef);
       setCards((current) => current.filter((card) => card.relPath !== match.relPath));
       setDirtyByRel((current) => {
         const next = { ...current };

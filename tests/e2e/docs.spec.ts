@@ -2,20 +2,17 @@ import { test, expect } from "@playwright/test";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  acceptMains,
   cardRelPaths,
   cleanupTemp,
   completeWizard,
   createTempWorkspace,
+  expectedPageSources,
+  expectVisibleBox,
   launchApp,
-  loadExpectedSources,
-  rejectMains,
+  openFrontendFile,
   startServer,
   waitForConfigFiles,
-  waitForMissingMains,
 } from "./helpers";
-
-const expected = loadExpectedSources();
 
 test("scenario 5: wiki link opens a doc in the same side group without a new top tab", async () => {
   const dirs = createTempWorkspace();
@@ -23,25 +20,35 @@ test("scenario 5: wiki link opens a doc in the same side group without a new top
   try {
     await completeWizard(page, dirs);
     await waitForConfigFiles(dirs.docs);
-    await startServer(page);
-    await waitForMissingMains(page);
-    await acceptMains(page);
-    await expect(page.getByTestId("doc-card")).toHaveCount(expected["/"].length);
+    await openFrontendFile(page, "src/pages/Home.tsx");
+    await expectVisibleBox(page.getByTestId("doc-card").first());
+    const cardsBefore = await page.getByTestId("doc-card").count();
+    const tabsBefore = await page.getByTestId("page-tab").count();
 
     const editor = page.locator('[data-testid="md-editor-source"] .cm-content').first();
     await editor.click();
     await page.keyboard.press("End");
     await page.keyboard.type("\n[[Related note]]");
+    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(cardsBefore + 1);
+    await expect(page.getByTestId("open-doc-tab")).toHaveCount(cardsBefore + 1);
+
     await page.getByTestId("doc-card-mode").first().click();
     await expect(page.getByTestId("wiki-link").first()).toBeVisible();
-    const tabsBefore = await page.getByTestId("page-tab").count();
     await page.getByTestId("wiki-link").first().click();
     await expect(page.getByTestId("page-tab")).toHaveCount(tabsBefore);
-    await expect(page.getByTestId("doc-card")).toHaveCount(expected["/"].length + 1);
+    await expect(page.getByTestId("doc-card")).toHaveCount(cardsBefore + 1);
     const rels = await cardRelPaths(page);
     expect(rels.some((rel) => rel.endsWith("Related note.md") || rel === "Related note.md")).toBe(
       true
     );
+
+    await page.getByTestId("doc-card-mode").first().click();
+    await editor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Shift+Home");
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("doc-card")).toHaveCount(cardsBefore);
+    await expect(page.getByTestId("open-doc-tab")).toHaveCount(cardsBefore);
   } finally {
     await app.close();
     cleanupTemp(dirs.root);
@@ -55,16 +62,16 @@ test("scenario 6: side vertical tabs scroll to the card and follow body scroll",
     await completeWizard(page, dirs);
     await waitForConfigFiles(dirs.docs);
     await startServer(page);
-    await waitForMissingMains(page);
-    await acceptMains(page);
-    await expect(page.getByTestId("open-doc-tab")).toHaveCount(expected["/"].length);
+    const expectedCards = expectedPageSources("/").length;
+    await expect.poll(async () => page.getByTestId("open-doc-tab").count()).toBe(expectedCards);
+    await expect(page.getByTestId("dialog-missing-mains")).toBeHidden();
 
     const lastTab = page.getByTestId("open-doc-tab").last();
     const lastTitle = (await lastTab.getAttribute("title")) ?? "";
     await lastTab.click();
     await expect(lastTab).toHaveAttribute("data-active", "true");
     const lastCard = page.locator(`[data-card-id="${lastTitle}"]`);
-    await expect(lastCard).toBeVisible();
+    await expectVisibleBox(lastCard);
     await expect
       .poll(async () =>
         lastCard.evaluate((el) => {
@@ -96,24 +103,24 @@ test("scenario 7: rejecting mains records them; creating from the list writes th
     await completeWizard(page, dirs);
     await waitForConfigFiles(dirs.docs);
     await startServer(page);
-    const missing = await waitForMissingMains(page);
-    await rejectMains(page);
+    const createCount = expectedPageSources("/").length;
+    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(createCount);
+    await expect(page.getByTestId("dialog-missing-mains")).toBeHidden();
 
     const local = JSON.parse(
       readFileSync(join(dirs.docs, ".config", "settings.local.json"), "utf8")
     ) as { rejectedMains: string[] };
-    expect(local.rejectedMains.sort()).toEqual([...missing].sort());
+    expect(local.rejectedMains).toContain("src/App.css");
 
     await page.getByTestId("rail-rejected").click();
-    const first = missing[0];
-    await page.getByText(first, { exact: true }).click({ button: "right" });
+    await expectVisibleBox(page.getByText("src/App.css"));
+    await page.getByText("src/App.css", { exact: true }).click({ button: "right" });
     await page.getByTestId("rejected-create").click();
 
-    const mainRel = first.replace(/\.[^.]+$/, ".md");
-    await expect.poll(() => existsSync(join(dirs.docs, mainRel))).toBe(true);
-    await expect(page.getByTestId("doc-card")).toHaveCount(1);
+    await expect.poll(() => existsSync(join(dirs.docs, "src/App.md"))).toBe(true);
+    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(createCount + 1);
     const rels = await cardRelPaths(page);
-    expect(rels).toContain(mainRel);
+    expect(rels).toContain("src/App.md");
   } finally {
     await app.close();
     cleanupTemp(dirs.root);
@@ -127,20 +134,25 @@ test("scenario 8: a clean external edit reloads the panel; deleting the file clo
     await completeWizard(page, dirs);
     await waitForConfigFiles(dirs.docs);
     await startServer(page);
-    await waitForMissingMains(page);
-    await acceptMains(page);
-    await expect(page.getByTestId("doc-card")).toHaveCount(expected["/"].length);
+    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(expectedPageSources("/").length);
 
-    const rels = await cardRelPaths(page);
-    const targetRel = rels[0];
+    const editor = page.locator('[data-testid="md-editor-source"] .cm-content').first();
+    await editor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("\n[[Related note]]");
+    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(
+      expectedPageSources("/").length + 1
+    );
+
+    const targetRel = "Related note.md";
     const abs = join(dirs.docs, targetRel);
     await expect.poll(() => existsSync(abs)).toBe(true);
 
     // Wait out the self-write ignore window (1.5s) so the watcher treats this as external.
     await page.waitForTimeout(1800);
     const marker = `EXTERNAL_E2E_MARKER_${Date.now()}`;
-    writeFileSync(abs, `---\nsource: src/main.tsx\n---\n# edited\n\n${marker}\n`, "utf8");
-    await expect(page.locator('[data-testid="md-editor"]').first()).toContainText(marker);
+    writeFileSync(abs, `# edited\n\n${marker}\n`, "utf8");
+    await expect(page.locator(`[data-card-id="${targetRel}"]`)).toContainText(marker);
 
     const tabsBefore = await page.getByTestId("open-doc-tab").count();
     unlinkSync(abs);

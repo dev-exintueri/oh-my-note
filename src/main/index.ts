@@ -68,6 +68,8 @@ const watcher = new WorkspaceWatcher();
 const pageCards = new Map<string, DocCard[]>();
 let pendingByPage = new Map<string, string[]>();
 let dialogPageId: string | null = null;
+const deletedDocRels = new Set<string>();
+const deletedMainSources = new Set<string>();
 
 const pages = new PageSessionManager(
   (pageId, sources) => {
@@ -82,16 +84,22 @@ function send(channel: string, ...args: unknown[]): void {
   mainWindow?.webContents.send(channel, ...args);
 }
 
+function stripPrivateVar(p: string): string {
+  return p.replaceAll("\\", "/").replace(/^\/private\/var\//, "/var/");
+}
+
 function relFromAbs(absPath: string): string | null {
   if (!workspaceRoot) return null;
-  const root = resolve(workspaceRoot);
-  const abs = resolve(absPath);
-  if (abs !== root && !abs.startsWith(root + sep)) return null;
-  return toPosix(relative(root, abs));
+  const root = stripPrivateVar(resolve(workspaceRoot));
+  const abs = stripPrivateVar(resolve(absPath));
+  if (abs === root) return "";
+  if (!abs.startsWith(root + "/")) return null;
+  return toPosix(abs.slice(root.length + 1));
 }
 
 watcher.on("doc-change", (absPath) => {
   const rel = relFromAbs(absPath);
+  if (rel && deletedDocRels.has(toPosix(rel))) return;
   if (rel && workspaceRoot) {
     try {
       const content = readFileSync(absPath, "utf8");
@@ -107,11 +115,16 @@ watcher.on("doc-change", (absPath) => {
 watcher.on("doc-delete", (absPath) => {
   const rel = relFromAbs(absPath);
   if (rel) {
+    const posix = toPosix(rel);
+    const source = graph.docs[posix]?.source;
+    deletedDocRels.add(posix);
+    if (source) deletedMainSources.add(toPosix(source));
     if (workspaceRoot) {
-      graph = removeDoc(graph, rel);
+      graph = removeDoc(graph, posix);
       writeGraphFile(workspaceRoot, graph);
     }
-    forgetDocRel(pageCards, rel);
+    forgetDocRel(pageCards, posix);
+    recomputeAllPages();
   }
   send("events:doc-delete", absPath);
 });
@@ -160,6 +173,8 @@ function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: Lo
   pageCards.clear();
   pendingByPage = new Map();
   dialogPageId = null;
+  deletedDocRels.clear();
+  deletedMainSources.clear();
   try {
     graph = rebuildGraphFromVault(root);
   } catch {
@@ -347,7 +362,10 @@ function handleCollectedSources(pageId: string, sources: string[]): void {
     rejectExt: shared.frontend.rejectExt,
     ignore: shared.frontend.ignore ?? [],
     rejectedMains: local.rejectedMains,
-    knownMains: knownMainSources(sources, existing, workspaceRoot),
+    knownMains: new Set([
+      ...knownMainSources(sources, existing, workspaceRoot),
+      ...deletedMainSources,
+    ]),
   });
   if (planned.create.length > 0) {
     writeMainTemplates(planned.create);
@@ -582,6 +600,7 @@ function registerIpc(): void {
     return readFileSync(safeDocAbs(relPath), "utf8");
   });
   ipcMain.handle("docs:write", async (_event, relPath: string, content: string) => {
+    if (deletedDocRels.has(toPosix(relPath))) return;
     const abs = safeDocAbs(relPath);
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, content, "utf8");
@@ -601,6 +620,10 @@ function registerIpc(): void {
     const ensured = ensureWikiTargets(graph, relPath, true);
     graph = ensured.graph;
     for (const rel of ensured.created) {
+      if (deletedDocRels.has(toPosix(rel))) {
+        graph = removeDoc(graph, rel);
+        continue;
+      }
       const abs = safeDocAbs(rel);
       const body = `# ${basename(rel, ".md")}\n`;
       mkdirSync(dirname(abs), { recursive: true });

@@ -3,7 +3,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { classifySource, DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT } from "../../src/shared/ext-rules";
 
 export const GITHUB_URL = "https://github.com/org/the-app.git";
 
@@ -121,6 +122,29 @@ export async function waitForConfigFiles(docs: string): Promise<void> {
   await expect.poll(() => existsSync(join(docs, ".config", "settings.json"))).toBe(true);
   await expect.poll(() => existsSync(join(docs, ".config", "settings.local.json"))).toBe(true);
   await expect.poll(() => existsSync(join(docs, ".config", ".gitignore"))).toBe(true);
+  await expect.poll(() => existsSync(join(docs, "src/pages/Home.md"))).toBe(true);
+}
+
+export function expectedPageSources(route: string): string[] {
+  return (loadExpectedSources()[route] ?? []).filter(
+    (rel) => classifySource(rel, DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT, []) !== "reject"
+  );
+}
+
+export async function expectVisibleBox(locator: Locator): Promise<void> {
+  await expect(locator).toBeVisible();
+  const box = await locator.boundingBox();
+  expect(box, "expected a visible box").toBeTruthy();
+  expect(box!.width).toBeGreaterThan(8);
+  expect(box!.height).toBeGreaterThan(8);
+}
+
+export async function openFrontendFile(page: Page, rel: string): Promise<void> {
+  const file = page.locator(`[data-testid="frontend-file"][data-rel="${rel}"]`);
+  if (!(await file.isVisible().catch(() => false))) {
+    await page.getByTestId("rail-files").click();
+  }
+  await file.click();
 }
 
 export async function startServer(page: Page): Promise<void> {

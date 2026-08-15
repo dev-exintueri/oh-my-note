@@ -26,6 +26,11 @@ describe("absMatchesRel", () => {
   it("normalizes backslashes", () => {
     expect(absMatchesRel("C:\\vault\\notes\\a.md", "notes/a.md", "C:\\vault")).toBe(true);
   });
+
+  it("treats /private/var and /var as the same mac prefix", () => {
+    expect(absMatchesRel("/private/var/folders/x/docs/a.md", "a.md", "/var/folders/x/docs")).toBe(true);
+    expect(absMatchesRel("/var/folders/x/docs/a.md", "a.md", "/private/var/folders/x/docs")).toBe(true);
+  });
 });
 
 describe("runUnmountWrite", () => {

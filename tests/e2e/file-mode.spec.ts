@@ -2,14 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
-  acceptMains,
   cleanupTemp,
   completeWizard,
   createTempWorkspace,
+  expectVisibleBox,
   launchApp,
+  openFrontendFile,
   setPagePath,
   waitForConfigFiles,
-  waitForMissingMains,
 } from "./helpers";
 
 test("opens index.html without a server and can create the mirrored main", async () => {
@@ -19,8 +19,9 @@ test("opens index.html without a server and can create the mirrored main", async
     await completeWizard(page, dirs, { startCommand: "", origin: "" });
     await waitForConfigFiles(dirs.docs);
     await setPagePath(page, "/index.html");
-    await waitForMissingMains(page, ["index.html"]);
-    await acceptMains(page);
+    await expect(page.getByTestId("path-input")).toHaveValue("/index.html");
+    await expect(page.getByTestId("dialog-missing-mains")).toBeHidden();
+    await expectVisibleBox(page.locator('[data-source-rel="index.html"]'));
     expect(existsSync(join(dirs.docs, "index.md"))).toBe(true);
     expect(readFileSync(join(dirs.docs, "index.md"), "utf8")).toContain("source: index.html");
   } finally {
@@ -35,10 +36,10 @@ test("opens a tsx file from the frontend tree", async () => {
   try {
     await completeWizard(page, dirs, { startCommand: "", origin: "" });
     await waitForConfigFiles(dirs.docs);
-    await page.getByTestId("rail-files").click();
-    await page.locator('[data-testid="frontend-file"][data-rel="src/pages/Home.tsx"]').click();
-    await waitForMissingMains(page);
+    await openFrontendFile(page, "src/pages/Home.tsx");
     await expect(page.getByTestId("path-input")).toHaveValue("/src/pages/Home.tsx");
+    await expect(page.getByTestId("dialog-missing-mains")).toBeHidden();
+    await expectVisibleBox(page.locator('[data-source-rel="src/pages/Home.tsx"]'));
   } finally {
     await app.close();
     cleanupTemp(dirs.root);

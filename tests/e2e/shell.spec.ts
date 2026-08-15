@@ -45,14 +45,13 @@ test("quick guide opens and can open a doc by name", async () => {
   try {
     await completeWizard(page, dirs);
     await waitForConfigFiles(dirs.docs);
-    mkdirSync(join(dirs.docs, "notes"), { recursive: true });
-    writeFileSync(join(dirs.docs, "notes", "GuideHit.md"), "# GuideHit\nunique-guide-token\n");
     await page.getByTestId("title-guide").click();
     await expect(page.getByTestId("quick-guide")).toBeVisible();
-    await page.getByTestId("quick-guide-input").fill("GuideHit");
+    await page.getByTestId("quick-guide-input").fill("Home.md");
     await expect(page.locator('[data-testid="quick-guide-item"][data-kind="file"]')).toBeVisible();
     await page.locator('[data-testid="quick-guide-item"][data-kind="file"]').click();
-    await expect(page.getByTestId("doc-card")).toContainText("GuideHit");
+    await expect(page.getByTestId("path-input")).toHaveValue("/src/pages/Home.tsx");
+    await expect(page.getByTestId("doc-card")).toContainText("Home.tsx");
   } finally {
     await app.close();
     cleanupTemp(dirs.root);
@@ -100,15 +99,14 @@ test("quick guide file pick leaves settings and opens the doc", async () => {
   try {
     await completeWizard(page, dirs);
     await waitForConfigFiles(dirs.docs);
-    mkdirSync(join(dirs.docs, "notes"), { recursive: true });
-    writeFileSync(join(dirs.docs, "notes", "GuideHit.md"), "# GuideHit\nunique-guide-token\n");
     await page.getByTestId("title-settings").click();
     await expect(page.getByTestId("settings-view")).toBeVisible();
     await page.getByTestId("title-guide").click();
-    await page.getByTestId("quick-guide-input").fill("GuideHit");
+    await page.getByTestId("quick-guide-input").fill("Home.md");
     await expect(page.locator('[data-testid="quick-guide-item"][data-kind="file"]')).toBeVisible();
     await page.locator('[data-testid="quick-guide-item"][data-kind="file"]').click();
-    await expect(page.getByTestId("doc-card")).toContainText("GuideHit");
+    await expect(page.getByTestId("path-input")).toHaveValue("/src/pages/Home.tsx");
+    await expect(page.getByTestId("doc-card")).toContainText("Home.tsx");
     await expect(page.getByTestId("settings-view")).toHaveCount(0);
   } finally {
     await app.close();
