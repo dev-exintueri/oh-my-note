@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT, parseExtList } from "../shared/ext-rules";
 import type { LocalSettings, SharedSettings } from "../shared/types";
 
 export const CONFIG_GITIGNORE = "settings.local.json\n*.local.json\n";
@@ -68,6 +69,8 @@ export function parseSharedSettings(raw: unknown): SharedSettings {
       startCommand: typeof frontend.startCommand === "string" ? frontend.startCommand : "",
       origin: typeof frontend.origin === "string" ? frontend.origin : "",
       ignore,
+      createExt: parseExtList(frontend.createExt) ?? DEFAULT_CREATE_EXT,
+      rejectExt: parseExtList(frontend.rejectExt) ?? DEFAULT_REJECT_EXT,
     },
   };
 }
@@ -101,6 +104,8 @@ export function mergeSharedSettingsPatch(
       startCommand: typeof patch.startCommand === "string" ? patch.startCommand : current.frontend.startCommand,
       origin: typeof patch.origin === "string" ? patch.origin : current.frontend.origin,
       ignore,
+      createExt: Array.isArray(patch.createExt) ? (parseExtList(patch.createExt) ?? current.frontend.createExt) : current.frontend.createExt,
+      rejectExt: Array.isArray(patch.rejectExt) ? (parseExtList(patch.rejectExt) ?? current.frontend.rejectExt) : current.frontend.rejectExt,
     },
   };
 }

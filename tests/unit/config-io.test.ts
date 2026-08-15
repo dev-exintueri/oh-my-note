@@ -8,6 +8,7 @@ import {
   readLocal,
   readShared,
 } from "../../src/main/config-io";
+import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT } from "../../src/shared/ext-rules";
 
 function writeConfig(root: string, name: string, value: unknown): void {
   mkdirSync(join(root, ".config"), { recursive: true });
@@ -32,8 +33,28 @@ describe("readShared", () => {
         startCommand: "",
         origin: "",
         ignore: [],
+        createExt: DEFAULT_CREATE_EXT,
+        rejectExt: DEFAULT_REJECT_EXT,
       },
     });
+  });
+
+  it("defaults createExt and rejectExt when omitted", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-cfg-"));
+    writeConfig(root, "settings.json", { frontend: { githubUrl: "" } });
+    const s = readShared(root);
+    expect(s.frontend.createExt).toEqual(DEFAULT_CREATE_EXT);
+    expect(s.frontend.rejectExt).toEqual(DEFAULT_REJECT_EXT);
+  });
+
+  it("keeps an explicit empty createExt array", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-cfg-"));
+    writeConfig(root, "settings.json", {
+      frontend: { githubUrl: "", createExt: [], rejectExt: [".css"] },
+    });
+    const s = readShared(root);
+    expect(s.frontend.createExt).toEqual([]);
+    expect(s.frontend.rejectExt).toEqual([".css"]);
   });
 
   it("throws SETTINGS_INVALID for malformed JSON", () => {
@@ -58,6 +79,8 @@ describe("readShared", () => {
         startCommand: "npm run dev",
         origin: "http://localhost:5173",
         ignore: [],
+        createExt: DEFAULT_CREATE_EXT,
+        rejectExt: DEFAULT_REJECT_EXT,
       },
     });
   });
@@ -70,6 +93,8 @@ describe("mergeSharedSettingsPatch", () => {
       startCommand: "npm run dev",
       origin: "http://localhost:5173",
       ignore: ["dist/**"],
+      createExt: DEFAULT_CREATE_EXT,
+      rejectExt: DEFAULT_REJECT_EXT,
     },
   };
 
@@ -87,6 +112,8 @@ describe("mergeSharedSettingsPatch", () => {
         startCommand: "",
         origin: "",
         ignore: ["build/**"],
+        createExt: DEFAULT_CREATE_EXT,
+        rejectExt: DEFAULT_REJECT_EXT,
       },
     });
   });
@@ -104,6 +131,8 @@ describe("mergeSharedSettingsPatch", () => {
         startCommand: "pnpm dev",
         origin: "http://localhost:3000",
         ignore: ["dist/**"],
+        createExt: DEFAULT_CREATE_EXT,
+        rejectExt: DEFAULT_REJECT_EXT,
       },
     });
   });

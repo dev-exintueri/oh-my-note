@@ -32,7 +32,7 @@ declare global {
           theme: ThemePref;
         }>;
         save: (patch: {
-          shared?: SharedSettings["frontend"];
+          shared?: Partial<SharedSettings["frontend"]>;
           local?: Partial<Pick<LocalSettings, "frontendPath" | "githubToken" | "ui">>;
         }) => Promise<{ ok: true } | { ok: false; error: string }>;
       };

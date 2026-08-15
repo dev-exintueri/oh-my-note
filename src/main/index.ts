@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
 import { recomputeGroup } from "../shared/doc-group";
+import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT, parseExtList } from "../shared/ext-rules";
 import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
 import { resolveMainDocRelPath, toPosix } from "../shared/path-mirror";
 import {
@@ -48,6 +49,8 @@ type WizardPayload = {
   frontendPath: string;
   root?: string;
   ignore?: string[];
+  createExt?: string[];
+  rejectExt?: string[];
 };
 
 let mainWindow: BrowserWindow | null = null;
@@ -358,6 +361,8 @@ function registerIpc(): void {
           startCommand: payload.startCommand,
           origin: payload.origin,
           ignore,
+          createExt: parseExtList(payload.createExt) ?? DEFAULT_CREATE_EXT,
+          rejectExt: parseExtList(payload.rejectExt) ?? DEFAULT_REJECT_EXT,
         },
       };
       createWorkspace(root, nextShared);
@@ -573,7 +578,7 @@ function registerIpc(): void {
     async (
       _event,
       patch: {
-        shared?: SharedSettings["frontend"];
+        shared?: Partial<SharedSettings["frontend"]>;
         local?: Partial<Pick<LocalSettings, "frontendPath" | "githubToken" | "ui">>;
       }
     ) => {

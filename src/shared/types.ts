@@ -11,6 +11,8 @@ export type SharedSettings = {
     startCommand: string;
     origin: string;
     ignore: string[];
+    createExt: string[];
+    rejectExt: string[];
   };
 };
 
