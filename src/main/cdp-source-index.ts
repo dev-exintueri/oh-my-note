@@ -4,6 +4,16 @@ import { extractSourcesFromSourceMap } from "../shared/sourcemap-paths";
 
 const IDLE_MS = 1000;
 
+export type CdpIdleReason = "debugger-enable" | "did-navigate" | "did-finish-load" | "script-parsed";
+
+export function canArmCdpIdle(reason: CdpIdleReason): boolean {
+  return reason === "script-parsed" || reason === "did-finish-load";
+}
+
+export function canEmitCdpSources(sources: string[], loadFinished: boolean): boolean {
+  return sources.length > 0 || loadFinished;
+}
+
 type ScriptParsed = {
   url?: string;
   sourceMapURL?: string;
@@ -28,15 +38,15 @@ function parseDataSourceMap(url: string): { sources?: string[] } | null {
 async function fetchSourceMap(
   sourceMapURL: string,
   scriptUrl: string
-): Promise<{ sources?: string[] } | null> {
+): Promise<{ map: { sources?: string[] }; baseUrl: string } | null> {
   const data = parseDataSourceMap(sourceMapURL);
-  if (data) return data;
+  if (data) return { map: data, baseUrl: scriptUrl };
   if (!sourceMapURL) return null;
   try {
     const href = new URL(sourceMapURL, scriptUrl || undefined).href;
     const res = await fetch(href);
     if (!res.ok) return null;
-    return (await res.json()) as { sources?: string[] };
+    return { map: (await res.json()) as { sources?: string[] }, baseUrl: href };
   } catch {
     return null;
   }
@@ -54,22 +64,25 @@ export function attachCdpSourceIndex(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastEmitted = "";
   let generation = 0;
+  let loadFinished = false;
 
   const emitIfChanged = (): void => {
     const list = [...collected];
+    if (!canEmitCdpSources(list, loadFinished)) return;
     const key = list.join("\0");
     if (key === lastEmitted) return;
     lastEmitted = key;
     args.onSources(list);
   };
 
-  const bumpIdle = (): void => {
+  const bumpIdle = (reason: CdpIdleReason): void => {
+    if (!canArmCdpIdle(reason)) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(emitIfChanged, IDLE_MS);
   };
 
-  const ingestMap = (map: { sources?: string[] }): void => {
-    for (const rel of extractSourcesFromSourceMap(map, args.frontendRoot)) {
+  const ingestMap = (map: { sources?: string[] }, baseUrl: string): void => {
+    for (const rel of extractSourcesFromSourceMap(map, args.frontendRoot, baseUrl || undefined)) {
       if (isProjectSource(rel, args.ignore)) collected.add(rel);
     }
   };
@@ -80,12 +93,12 @@ export function attachCdpSourceIndex(
     const myGen = generation;
     void (async () => {
       if (params.sourceMapURL) {
-        const map = await fetchSourceMap(params.sourceMapURL, params.url ?? "");
+        const loaded = await fetchSourceMap(params.sourceMapURL, params.url ?? "");
         if (myGen !== generation) return;
-        if (map) ingestMap(map);
+        if (loaded) ingestMap(loaded.map, loaded.baseUrl);
       }
       if (myGen !== generation) return;
-      bumpIdle();
+      bumpIdle("script-parsed");
     })();
   };
 
@@ -93,11 +106,16 @@ export function attachCdpSourceIndex(
     generation += 1;
     collected.clear();
     lastEmitted = "";
+    loadFinished = false;
   };
 
   const onNavigated = (): void => {
     resetCollected();
-    bumpIdle();
+  };
+
+  const onFinished = (): void => {
+    loadFinished = true;
+    bumpIdle("did-finish-load");
   };
 
   try {
@@ -106,8 +124,9 @@ export function attachCdpSourceIndex(
     // already attached or not attachable
   }
   dbg.on("message", onMessage);
-  void dbg.sendCommand("Debugger.enable").then(bumpIdle).catch(() => {});
+  void dbg.sendCommand("Debugger.enable").catch(() => {});
   webContents.on("did-navigate", onNavigated);
+  webContents.on("did-finish-load", onFinished);
 
   return () => {
     resetCollected();
@@ -115,6 +134,7 @@ export function attachCdpSourceIndex(
     timer = null;
     dbg.removeListener("message", onMessage);
     webContents.removeListener("did-navigate", onNavigated);
+    webContents.removeListener("did-finish-load", onFinished);
     try {
       if (dbg.isAttached()) dbg.detach();
     } catch {

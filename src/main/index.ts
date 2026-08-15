@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 import { recomputeGroup } from "../shared/doc-group";
 import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
 import { resolveMainDocRelPath, toPosix } from "../shared/path-mirror";
+import {
+  dismissMissingForPage,
+  isActivePageEvent,
+  updatePendingMains
+} from "../shared/page-events";
 import { addRejected, missingMainSources } from "../shared/rejected-mains";
 import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
 import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
@@ -35,7 +40,8 @@ const server = new DevServer();
 const watcher = new WorkspaceWatcher();
 const pageCards = new Map<string, DocCard[]>();
 const pageUserOpened = new Map<string, string[]>();
-let pendingMains: { pageId: string; missing: string[] } | null = null;
+let pendingByPage = new Map<string, string[]>();
+let dialogPageId: string | null = null;
 
 const pages = new PageSessionManager((pageId, sources) => {
   handleCollectedSources(pageId, sources);
@@ -161,7 +167,7 @@ function wikiHopsFor(mains: Map<string, string>, root: string): { fromRel: strin
   return hops;
 }
 
-function recomputeAndSend(pageId: string, sources: string[]): DocCard[] {
+function recomputeCards(pageId: string, sources: string[]): DocCard[] {
   const root = requireRoot();
   const existing = existingMains(root);
   const mains = mainsForLoaded(sources, existing, root);
@@ -173,8 +179,15 @@ function recomputeAndSend(pageId: string, sources: string[]): DocCard[] {
     userOpened: pageUserOpened.get(pageId) ?? [],
   });
   pageCards.set(pageId, cards);
-  send("events:sources", sources, cards);
   return cards;
+}
+
+function sendPageState(pageId: string, sources: string[], cards: DocCard[]): void {
+  if (!isActivePageEvent(pageId, pages.getActiveId())) return;
+  send("events:sources", { pageId, sources, cards });
+  const missing = pendingByPage.get(pageId) ?? [];
+  send("events:missing-mains", { pageId, missing });
+  dialogPageId = missing.length > 0 ? pageId : dialogPageId === pageId ? null : dialogPageId;
 }
 
 function handleCollectedSources(pageId: string, sources: string[]): void {
@@ -185,13 +198,9 @@ function handleCollectedSources(pageId: string, sources: string[]): void {
     local.rejectedMains,
     knownMainSources(sources, existing, workspaceRoot)
   );
-  recomputeAndSend(pageId, sources);
-  if (missing.length > 0) {
-    pendingMains = { pageId, missing };
-    send("events:missing-mains", missing);
-  } else {
-    pendingMains = null;
-  }
+  pendingByPage = updatePendingMains(pendingByPage, pageId, missing);
+  const cards = recomputeCards(pageId, sources);
+  sendPageState(pageId, sources, cards);
 }
 
 function writeMainTemplates(sources: string[]): void {
@@ -300,6 +309,12 @@ function registerIpc(): void {
     return { id: pageId, path: "/" };
   });
   ipcMain.handle("page:close", async (_event, id: string) => {
+    const dismissed = dismissMissingForPage(pendingByPage, id);
+    pendingByPage = dismissed.pending;
+    if (dismissed.dismissed || dialogPageId === id) {
+      dialogPageId = dialogPageId === id ? null : dialogPageId;
+      send("events:missing-mains", { pageId: id, missing: [] });
+    }
     pages.close(id);
     pageCards.delete(id);
     pageUserOpened.delete(id);
@@ -307,7 +322,7 @@ function registerIpc(): void {
   ipcMain.handle("page:activate", async (_event, id: string) => {
     pages.activate(id);
     const session = pages.get(id);
-    send("events:sources", session?.sources ?? [], pageCards.get(id) ?? []);
+    sendPageState(id, session?.sources ?? [], pageCards.get(id) ?? []);
   });
   ipcMain.handle("page:setPath", async (_event, id: string, path: string) => {
     pages.setPath(id, path);
@@ -334,12 +349,18 @@ function registerIpc(): void {
   });
   ipcMain.handle("docs:tree", async () => listVaultMarkdown(requireRoot()));
 
-  ipcMain.handle("mains:respond", async (_event, payload: { accept: boolean }) => {
-    if (!pendingMains || !local || !workspaceRoot) {
-      return { cards: [] };
+  ipcMain.handle("mains:respond", async (_event, payload: { accept: boolean; pageId?: string }) => {
+    const pageId = payload.pageId ?? dialogPageId;
+    if (!pageId || !local || !workspaceRoot) return { pageId, cards: [] };
+    const missing = pendingByPage.get(pageId);
+    if (!missing) return { pageId, cards: pageCards.get(pageId) ?? [] };
+    if (!pages.get(pageId)) {
+      pendingByPage = updatePendingMains(pendingByPage, pageId, []);
+      if (dialogPageId === pageId) dialogPageId = null;
+      return { pageId, cards: [] };
     }
-    const { pageId, missing } = pendingMains;
-    pendingMains = null;
+    pendingByPage = updatePendingMains(pendingByPage, pageId, []);
+    if (dialogPageId === pageId) dialogPageId = null;
     if (payload.accept) {
       writeMainTemplates(missing);
     } else {
@@ -349,7 +370,9 @@ function registerIpc(): void {
       writeLocal(workspaceRoot, local);
     }
     const loaded = pages.get(pageId)?.sources ?? [];
-    return { cards: recomputeAndSend(pageId, loaded) };
+    const cards = recomputeCards(pageId, loaded);
+    sendPageState(pageId, loaded, cards);
+    return { pageId, cards };
   });
   ipcMain.handle("rejected:list", async () => local?.rejectedMains ?? []);
   ipcMain.handle("rejected:remove", async () => null);

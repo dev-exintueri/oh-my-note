@@ -37,7 +37,7 @@ declare global {
         tree: () => Promise<unknown>;
       };
       mains: {
-        respond: (payload: { accept: boolean }) => Promise<unknown>;
+        respond: (payload: { accept: boolean; pageId?: string }) => Promise<unknown>;
       };
       on(channel: string, listener: (...args: unknown[]) => void): () => void;
     };

@@ -8,50 +8,81 @@ function isInsideRoot(absPath: string, root: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-function sourceToAbs(source: string, frontendRoot: string): string | null {
-  if (source.startsWith("file://")) {
+function webpackRest(source: string): string | null {
+  let rest = source.slice("webpack://".length).replace(/^\/+/, "");
+  const relIdx = rest.indexOf("./");
+  if (relIdx >= 0) {
+    rest = rest.slice(relIdx);
+  } else if (!isAbsolute(rest)) {
+    return null;
+  }
+  return rest;
+}
+
+function pathFromHref(href: string): string | null {
+  if (href.startsWith("file://")) {
     try {
-      return fileURLToPath(source);
+      return fileURLToPath(href);
     } catch {
       return null;
     }
   }
+  try {
+    return decodeURIComponent(new URL(href).pathname);
+  } catch {
+    return href;
+  }
+}
 
-  let rest = source;
-  if (rest.startsWith("webpack://")) {
-    rest = rest.slice("webpack://".length).replace(/^\/+/, "");
-    const relIdx = rest.indexOf("./");
-    if (relIdx >= 0) {
-      rest = rest.slice(relIdx);
-    } else if (!isAbsolute(rest) && !rest.startsWith(frontendRoot)) {
-      return null;
-    }
+function absUnderFrontend(pathLike: string, frontendRoot: string): string | null {
+  if (isAbsolute(pathLike) && isInsideRoot(pathLike, frontendRoot)) {
+    return pathLike;
+  }
+  const relish = pathLike.replace(/^\/+/, "");
+  if (!relish) return null;
+  const abs = resolve(frontendRoot, relish);
+  return isInsideRoot(abs, frontendRoot) ? abs : null;
+}
+
+function sourceToAbs(source: string, frontendRoot: string, scriptUrl?: string): string | null {
+  let candidate = source;
+  if (candidate.startsWith("webpack://")) {
+    const rest = webpackRest(candidate);
+    if (rest == null) return null;
+    candidate = rest;
   }
 
-  if (rest.startsWith("file://")) {
+  if (scriptUrl) {
     try {
-      return fileURLToPath(rest);
+      const resolved = new URL(candidate, scriptUrl);
+      const fromUrl = pathFromHref(resolved.href);
+      if (fromUrl) {
+        const abs = absUnderFrontend(fromUrl, frontendRoot);
+        if (abs) return abs;
+      }
     } catch {
-      return null;
+      // fall through to path rules
     }
   }
 
-  if (isAbsolute(rest)) {
-    return rest;
+  if (candidate.startsWith("file://")) {
+    const fromFile = pathFromHref(candidate);
+    return fromFile ? absUnderFrontend(fromFile, frontendRoot) : null;
   }
 
-  return resolve(frontendRoot, rest);
+  return absUnderFrontend(candidate, frontendRoot);
 }
 
 export function extractSourcesFromSourceMap(
   map: { sources?: string[] },
-  frontendRoot: string
+  frontendRoot: string,
+  scriptUrl?: string
 ): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const source of map.sources ?? []) {
-    const abs = sourceToAbs(source, frontendRoot);
-    if (!abs || !isInsideRoot(abs, frontendRoot)) continue;
+    const abs = sourceToAbs(source, frontendRoot, scriptUrl);
+    if (!abs) continue;
     const rel = toPosix(relative(frontendRoot, abs));
     if (!isProjectSource(rel, [])) continue;
     if (seen.has(rel)) continue;

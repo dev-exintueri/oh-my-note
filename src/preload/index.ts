@@ -65,7 +65,7 @@ contextBridge.exposeInMainWorld("api", {
     tree: () => invoke("docs:tree"),
   },
   mains: {
-    respond: (payload: { accept: boolean }) => invoke("mains:respond", payload),
+    respond: (payload: { accept: boolean; pageId?: string }) => invoke("mains:respond", payload),
   },
   rejected: {
     list: () => invoke("rejected:list"),
