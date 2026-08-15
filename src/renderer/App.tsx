@@ -11,14 +11,18 @@ import {
 } from "../shared/page-user-opened";
 import type { DocCard as DocCardModel } from "../shared/types";
 import { armDiscardPendingWrites } from "./lib/debounced-doc-write";
+import { formatIgnore, parseIgnoreText } from "../shared/settings-form";
+import { isThemePref, resolveTheme, type ThemePref } from "../shared/theme";
+import type { LocalSettings, SharedSettings } from "../shared/types";
+import { settingsMode, startEnabled } from "../shared/workbench-state";
 import { BrowserPane } from "./components/BrowserPane";
 import { DocCardStack } from "./components/DocCardStack";
 import { OpenDocTabs } from "./components/OpenDocTabs";
 import { PageTabs } from "./components/PageTabs";
+import { SettingsView, type SettingsValues } from "./components/SettingsView";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
 import { WorkspaceRail } from "./components/WorkspaceRail";
-import { startEnabled } from "../shared/workbench-state";
 
 type PageTab = { id: string; path: string };
 
@@ -45,6 +49,39 @@ function dropRelFromAllPages(
   return next;
 }
 
+const emptySettings: SettingsValues = {
+  githubUrl: "",
+  startCommand: "",
+  origin: "",
+  ignoreText: "",
+  frontendPath: "",
+  githubToken: "",
+  theme: "dark",
+};
+
+function applyTheme(pref: ThemePref): void {
+  const systemPrefersDark =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = resolveTheme(pref, systemPrefersDark);
+}
+
+function valuesFromSettings(
+  shared: SharedSettings | null | undefined,
+  local: LocalSettings | null | undefined,
+  theme: ThemePref
+): SettingsValues {
+  return {
+    githubUrl: shared?.frontend.githubUrl ?? "",
+    startCommand: shared?.frontend.startCommand ?? "",
+    origin: shared?.frontend.origin ?? "",
+    ignoreText: formatIgnore(shared?.frontend.ignore ?? []),
+    frontendPath: local?.frontendPath ?? "",
+    githubToken: local?.githubToken ?? "",
+    theme,
+  };
+}
+
 export function App() {
   const [pages, setPages] = useState<PageTab[]>([FIRST_PAGE]);
   const [activeId, setActiveId] = useState(FIRST_PAGE.id);
@@ -60,6 +97,10 @@ export function App() {
   const [titleEpoch, setTitleEpoch] = useState(0);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [hasWorkspace, setHasWorkspace] = useState(false);
+  const [pendingRoot, setPendingRoot] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(true);
+  const [settingsValues, setSettingsValues] = useState<SettingsValues>(emptySettings);
+  const [themePref, setThemePref] = useState<ThemePref>("dark");
   const [folderName, setFolderName] = useState("no workspace");
   const [branch, setBranch] = useState("no git");
   const [serverRunning, setServerRunning] = useState(false);
@@ -71,12 +112,21 @@ export function App() {
   const externalRelRef = useRef(externalRel);
   const discardPendingWritesRef = useRef(false);
   const workspaceRootRef = useRef<string | null>(null);
+  const settingsValuesRef = useRef(settingsValues);
+  const pendingRootRef = useRef(pendingRoot);
+  const hasWorkspaceRef = useRef(hasWorkspace);
+  const settingsOpenRef = useRef(settingsOpen);
   const active = pages.find((page) => page.id === activeId) ?? pages[0];
+  const mode = settingsMode({ hasWorkspace, pendingRoot, settingsOpen });
 
   cardsRef.current = cards;
   dirtyRef.current = dirtyByRel;
   userOpenedByPageRef.current = userOpenedByPage;
   externalRelRef.current = externalRel;
+  settingsValuesRef.current = settingsValues;
+  pendingRootRef.current = pendingRoot;
+  hasWorkspaceRef.current = hasWorkspace;
+  settingsOpenRef.current = settingsOpen;
 
   function selectPage(id: string): void {
     activeIdRef.current = id;
@@ -103,23 +153,129 @@ export function App() {
     dialogPageIdRef.current = dialogPageId;
   }, [dialogPageId]);
 
+  function hydrateFromSettingsGet(): void {
+    void window.api.settings.get().then((got) => {
+      const theme = isThemePref(got.theme) ? got.theme : "dark";
+      setThemePref(theme);
+      applyTheme(theme);
+      setSettingsValues(valuesFromSettings(got.shared, got.local, theme));
+      if (typeof got.root === "string" && got.root.length > 0) {
+        setHasWorkspace(true);
+        setSettingsOpen(false);
+      }
+    }).catch(() => {
+      applyTheme(themePref);
+    });
+  }
+
   function applyWorkspaceResult(result: unknown): void {
     const rec = asRecord(result);
     if (rec?.ok === true) {
       setWorkspaceError(null);
+      setPendingRoot(null);
+      setSettingsOpen(false);
+      setHasWorkspace(true);
       onWorkspaceReplaced(typeof rec.root === "string" ? rec.root : undefined);
+      hydrateFromSettingsGet();
       return;
     }
     if (rec?.cancelled === true) return;
     if (typeof rec?.error === "string") setWorkspaceError(rec.error);
   }
 
+  async function applyThemePref(theme: ThemePref): Promise<void> {
+    setThemePref(theme);
+    applyTheme(theme);
+    setSettingsValues((current) => ({ ...current, theme }));
+    await window.api.prefs.set(theme);
+  }
+
+  async function startNewWorkspace(): Promise<void> {
+    setWorkspaceError(null);
+    const result = await window.api.workspace.pickNew();
+    const rec = asRecord(result);
+    if (rec?.ok === true && typeof rec.root === "string") {
+      setPendingRoot(rec.root);
+      return;
+    }
+    if (rec?.cancelled === true) return;
+    if (typeof rec?.error === "string") setWorkspaceError(rec.error);
+  }
+
+  async function openWorkspace(): Promise<void> {
+    setWorkspaceError(null);
+    applyWorkspaceResult(await window.api.workspace.open());
+  }
+
+  async function createWorkspaceFromForm(): Promise<void> {
+    const values = settingsValuesRef.current;
+    setWorkspaceError(null);
+    const result = await window.api.workspace.new({
+      githubUrl: values.githubUrl,
+      startCommand: values.startCommand,
+      origin: values.origin,
+      frontendPath: values.frontendPath,
+      root: pendingRootRef.current ?? undefined,
+      ignore: parseIgnoreText(values.ignoreText),
+    });
+    const rec = asRecord(result);
+    if (rec?.ok === true && values.githubToken) {
+      await window.api.settings.save({ local: { githubToken: values.githubToken } });
+    }
+    applyWorkspaceResult(result);
+  }
+
+  async function saveSettingsOnBlur(): Promise<void> {
+    if (settingsMode({
+      hasWorkspace: hasWorkspaceRef.current,
+      pendingRoot: pendingRootRef.current,
+      settingsOpen: settingsOpenRef.current,
+    }) !== "edit") {
+      return;
+    }
+    const values = settingsValuesRef.current;
+    const result = await window.api.settings.save({
+      shared: {
+        githubUrl: values.githubUrl,
+        startCommand: values.startCommand,
+        origin: values.origin,
+        ignore: parseIgnoreText(values.ignoreText),
+      },
+      local: {
+        frontendPath: values.frontendPath,
+        githubToken: values.githubToken || null,
+      },
+    });
+    if (result.ok === false) setWorkspaceError(result.error);
+    else setWorkspaceError(null);
+  }
+
+  async function pickFrontendPath(): Promise<void> {
+    const result = await window.api.workspace.pickDir();
+    if (!result.ok) return;
+    setSettingsValues((current) => {
+      const next = { ...current, frontendPath: result.root };
+      settingsValuesRef.current = next;
+      return next;
+    });
+    await saveSettingsOnBlur();
+  }
+
+  function patchSettings(patch: Partial<SettingsValues>): void {
+    setSettingsValues((current) => ({ ...current, ...patch }));
+    if (patch.theme && isThemePref(patch.theme)) {
+      void applyThemePref(patch.theme);
+    }
+  }
+
   useEffect(() => {
+    applyTheme(themePref);
     void window.api.workspace.state().then((state) => {
       const rec = asRecord(state);
       if (rec && typeof rec.root === "string") {
         workspaceRootRef.current = rec.root;
         setHasWorkspace(true);
+        setSettingsOpen(false);
         setFolderName(folderNameFromRoot(rec.root));
         void window.api.gitDocs.status().then((status) => {
           const git = asRecord(status);
@@ -127,6 +283,7 @@ export function App() {
         }).catch(() => setBranch("no git"));
       }
     });
+    hydrateFromSettingsGet();
     void window.api.page.add(FIRST_PAGE.id);
     const offSources = window.api.on("events:sources", (payload) => {
       const rec = asRecord(payload);
@@ -186,12 +343,32 @@ export function App() {
     const offServerExit = window.api.on("events:server-exit", () => {
       setServerRunning(false);
     });
+    const offMenu = window.api.on("events:menu-command", (payload) => {
+      const rec = asRecord(payload);
+      if (!rec || typeof rec.action !== "string") return;
+      if (rec.action === "new") {
+        void startNewWorkspace();
+        return;
+      }
+      if (rec.action === "open") {
+        void openWorkspace();
+        return;
+      }
+      if (rec.action === "settings") {
+        setSettingsOpen(true);
+        return;
+      }
+      if (rec.action === "theme" && isThemePref(rec.theme)) {
+        void applyThemePref(rec.theme);
+      }
+    });
     return () => {
       offSources();
       offMissing();
       offDocChange();
       offDocDelete();
       offServerExit();
+      offMenu();
     };
   }, []);
 
@@ -292,13 +469,17 @@ export function App() {
           void window.api.server.stop();
         }}
         onOpenGuide={() => {}}
-        onOpenSettings={() => {}}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
-      {workspaceError != null && <p data-testid="workspace-error">{workspaceError}</p>}
+      {mode === "workbench" && workspaceError != null && (
+        <p data-testid="workspace-error">{workspaceError}</p>
+      )}
+      {hasWorkspace && (
       <PageTabs
         tabs={pages}
         activeId={active.id}
         onActivate={(id) => {
+          setSettingsOpen(false);
           selectPage(id);
           void window.api.page.activate(id);
         }}
@@ -325,37 +506,55 @@ export function App() {
           void window.api.page.close(id);
         }}
       />
+      )}
       <div className="body">
         <WorkspaceRail />
-        <BrowserPane
-          path={active.path}
-          onPathChange={(path) => {
-            setPages((current) =>
-              current.map((page) => (page.id === active.id ? { ...page, path } : page))
-            );
-            void window.api.page.setPath(active.id, path);
-          }}
-        />
-        <DocCardStack
-          cards={cards}
-          reloadTokens={reloadTokens}
-          discardPendingWritesRef={discardPendingWritesRef}
-          onActiveChange={onActiveChange}
-          onDirtyChange={onDirtyChange}
-          onWikiClick={(target, broken) => {
-            void onWikiClick(target, broken);
-          }}
-          scrollToRel={scrollToRel}
-          onScrolled={() => setScrollToRel(null)}
-        />
-        <OpenDocTabs
-          files={cards.map((card) => card.relPath)}
-          activeId={activeCard}
-          onSelect={(relPath) => {
-            setActiveCard(relPath);
-            setScrollToRel(relPath);
-          }}
-        />
+        {mode !== "workbench" ? (
+          <SettingsView
+            mode={mode}
+            values={settingsValues}
+            error={workspaceError}
+            onChange={patchSettings}
+            onWelcomeNew={() => void startNewWorkspace()}
+            onWelcomeOpen={() => void openWorkspace()}
+            onCreate={() => void createWorkspaceFromForm()}
+            onBlurSave={() => void saveSettingsOnBlur()}
+            onPickFrontend={() => void pickFrontendPath()}
+            onBack={() => setSettingsOpen(false)}
+          />
+        ) : (
+          <>
+            <BrowserPane
+              path={active.path}
+              onPathChange={(path) => {
+                setPages((current) =>
+                  current.map((page) => (page.id === active.id ? { ...page, path } : page))
+                );
+                void window.api.page.setPath(active.id, path);
+              }}
+            />
+            <DocCardStack
+              cards={cards}
+              reloadTokens={reloadTokens}
+              discardPendingWritesRef={discardPendingWritesRef}
+              onActiveChange={onActiveChange}
+              onDirtyChange={onDirtyChange}
+              onWikiClick={(target, broken) => {
+                void onWikiClick(target, broken);
+              }}
+              scrollToRel={scrollToRel}
+              onScrolled={() => setScrollToRel(null)}
+            />
+            <OpenDocTabs
+              files={cards.map((card) => card.relPath)}
+              activeId={activeCard}
+              onSelect={(relPath) => {
+                setActiveCard(relPath);
+                setScrollToRel(relPath);
+              }}
+            />
+          </>
+        )}
       </div>
       <StatusBar
         folderName={folderName}

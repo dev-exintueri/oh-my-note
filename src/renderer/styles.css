@@ -137,15 +137,66 @@ body {
 }
 
 button,
-input {
+input,
+textarea,
+select {
   background: var(--input);
   border: 1px solid var(--border);
   color: var(--fg);
 }
 
 button:focus,
-input:focus {
+input:focus,
+textarea:focus,
+select:focus {
   outline: 1px solid var(--accent);
+}
+
+.settings-view {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 24px;
+}
+
+.settings-view .settings-form,
+.settings-view .settings-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 480px;
+}
+
+.settings-view label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-view input,
+.settings-view textarea,
+.settings-view select {
+  padding: 6px 8px;
+}
+
+.settings-view textarea {
+  min-height: 80px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.settings-frontend-row {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-frontend-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-error {
+  color: var(--error);
 }
 
 .body {
