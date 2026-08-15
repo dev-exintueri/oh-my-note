@@ -14,15 +14,18 @@ import { armDiscardPendingWrites } from "./lib/debounced-doc-write";
 import { formatIgnore, parseIgnoreText } from "../shared/settings-form";
 import { isThemePref, resolveTheme, type ThemePref } from "../shared/theme";
 import type { LocalSettings, SharedSettings } from "../shared/types";
-import { settingsMode, startEnabled } from "../shared/workbench-state";
+import { emptyRecents, parseRecents } from "../shared/recents";
+import { rankGuideItems, type GuideItem } from "../shared/quick-guide";
+import { settingsMode, startEnabled, visibleGuideCommands } from "../shared/workbench-state";
 import { BrowserPane } from "./components/BrowserPane";
 import { DocCardStack } from "./components/DocCardStack";
 import { OpenDocTabs } from "./components/OpenDocTabs";
 import { PageTabs } from "./components/PageTabs";
+import { QuickGuide } from "./components/QuickGuide";
 import { SettingsView, type SettingsValues } from "./components/SettingsView";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
-import { WorkspaceRail } from "./components/WorkspaceRail";
+import { WorkspaceRail, type RailPanel } from "./components/WorkspaceRail";
 
 type PageTab = { id: string; path: string };
 
@@ -59,11 +62,15 @@ const emptySettings: SettingsValues = {
   theme: "dark",
 };
 
-function applyTheme(pref: ThemePref): void {
-  const systemPrefersDark =
+function systemPrefersDark(): boolean {
+  return (
     typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.dataset.theme = resolveTheme(pref, systemPrefersDark);
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+  );
+}
+
+function applyTheme(pref: ThemePref): void {
+  document.documentElement.dataset.theme = resolveTheme(pref, systemPrefersDark());
 }
 
 function valuesFromSettings(
@@ -104,6 +111,10 @@ export function App() {
   const [folderName, setFolderName] = useState("no workspace");
   const [branch, setBranch] = useState("no git");
   const [serverRunning, setServerRunning] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideQuery, setGuideQuery] = useState("");
+  const [guideItems, setGuideItems] = useState<GuideItem[]>([]);
+  const [railPanel, setRailPanel] = useState<RailPanel | null>(null);
   const activeIdRef = useRef(activeId);
   const dialogPageIdRef = useRef(dialogPageId);
   const cardsRef = useRef(cards);
@@ -268,8 +279,188 @@ export function App() {
     }
   }
 
+  function openGuide(): void {
+    setGuideQuery("");
+    setGuideOpen(true);
+  }
+
+  function closeGuide(): void {
+    setGuideOpen(false);
+    setGuideQuery("");
+  }
+
+  function startServer(): void {
+    setServerRunning(true);
+    void Promise.resolve(window.api.server.start()).catch(() => setServerRunning(false));
+  }
+
+  function stopServer(): void {
+    setServerRunning(false);
+    void window.api.server.stop();
+  }
+
+  function setActivePath(path: string): void {
+    const id = activeIdRef.current;
+    setPages((current) => current.map((page) => (page.id === id ? { ...page, path } : page)));
+    void window.api.page.setPath(id, path);
+    if (typeof window.api?.recents?.add === "function") {
+      void window.api.recents.add("page", path);
+    }
+  }
+
+  async function openUserDoc(relPath: string): Promise<void> {
+    const pageId = activeIdRef.current;
+    setUserOpenedByPage((current) => {
+      const next = setUserOpenedForPage(
+        current,
+        pageId,
+        addUserOpened(userOpenedForPage(current, pageId), relPath)
+      );
+      userOpenedByPageRef.current = next;
+      return next;
+    });
+    setCards((current) => {
+      if (current.some((card) => card.relPath === relPath)) return current;
+      return [...current, { relPath, reasons: [{ type: "user" }] }];
+    });
+    if (typeof window.api?.docs?.open === "function") {
+      const result = await window.api.docs.open(pageId, relPath);
+      const rec = asRecord(result);
+      if (rec && Array.isArray(rec.cards) && isActivePageEvent(pageId, activeIdRef.current)) {
+        applyServerCards(pageId, rec.cards as DocCardModel[]);
+      }
+    }
+    setScrollToRel(relPath);
+    if (typeof window.api?.recents?.add === "function") {
+      void window.api.recents.add("doc", relPath);
+    }
+  }
+
+  function backToWorkbench(): void {
+    setPendingRoot(null);
+    setSettingsOpen(false);
+  }
+
+  function runGuideCommand(id: string): void {
+    if (id === "new-workspace") {
+      void startNewWorkspace();
+      return;
+    }
+    if (id === "open-workspace") {
+      void openWorkspace();
+      return;
+    }
+    if (id === "settings") {
+      setSettingsOpen(true);
+      return;
+    }
+    if (id === "back-to-workbench") {
+      backToWorkbench();
+      return;
+    }
+    if (id === "start-server") {
+      startServer();
+      return;
+    }
+    if (id === "stop-server") {
+      stopServer();
+      return;
+    }
+    if (id === "show-files") {
+      setRailPanel("files");
+      return;
+    }
+    if (id === "show-git") {
+      setRailPanel("git");
+      return;
+    }
+    if (id === "show-rejected") {
+      setRailPanel("rejected");
+      return;
+    }
+    if (id === "show-logs") {
+      setRailPanel("logs");
+      return;
+    }
+    if (id === "toggle-sidebar") {
+      setRailPanel((current) => (current == null ? "files" : null));
+      return;
+    }
+    if (id === "theme-dark") {
+      void applyThemePref("dark");
+      return;
+    }
+    if (id === "theme-light") {
+      void applyThemePref("light");
+      return;
+    }
+    if (id === "theme-system") {
+      void applyThemePref("system");
+    }
+  }
+
+  function onPickGuideItem(item: GuideItem): void {
+    closeGuide();
+    if (item.run.type === "page") {
+      setActivePath(item.run.path);
+      backToWorkbench();
+      return;
+    }
+    if (item.run.type === "doc") {
+      void openUserDoc(item.run.relPath);
+      return;
+    }
+    runGuideCommand(item.run.id);
+  }
+
   useEffect(() => {
     applyTheme(themePref);
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (): void => applyTheme(themePref);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [themePref]);
+
+  useEffect(() => {
+    if (!guideOpen) return;
+    let cancelled = false;
+    const delay = guideQuery.trim().length > 0 ? 200 : 0;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const tree = typeof window.api?.docs?.tree === "function"
+          ? await window.api.docs.tree().catch(() => [])
+          : [];
+        const recentsRaw = typeof window.api?.recents?.list === "function"
+          ? await window.api.recents.list().catch(() => emptyRecents())
+          : emptyRecents();
+        const textHits = guideQuery.trim().length > 0 && typeof window.api?.docs?.search === "function"
+          ? await window.api.docs.search(guideQuery).catch(() => [])
+          : [];
+        if (cancelled) return;
+        setGuideItems(
+          rankGuideItems({
+            query: guideQuery,
+            files: Array.isArray(tree) ? tree.filter((item): item is string => typeof item === "string") : [],
+            textHits: Array.isArray(textHits) ? textHits : [],
+            recents: parseRecents(recentsRaw),
+            commands: visibleGuideCommands({
+              hasWorkspace,
+              settingsOpen,
+              serverRunning,
+              pendingRoot,
+            }),
+          })
+        );
+      })();
+    }, delay);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [guideOpen, guideQuery, hasWorkspace, settingsOpen, serverRunning, pendingRoot]);
+
+  useEffect(() => {
     void window.api.workspace.state().then((state) => {
       const rec = asRecord(state);
       if (rec && typeof rec.root === "string") {
@@ -284,6 +475,15 @@ export function App() {
       }
     });
     hydrateFromSettingsGet();
+    void window.api.prefs.get().then((got) => {
+      if (got && isThemePref(got.theme)) {
+        setThemePref(got.theme);
+        applyTheme(got.theme);
+        setSettingsValues((current) => ({ ...current, theme: got.theme }));
+      }
+    }).catch(() => {
+      applyTheme(themePref);
+    });
     void window.api.page.add(FIRST_PAGE.id);
     const offSources = window.api.on("events:sources", (payload) => {
       const rec = asRecord(payload);
@@ -358,6 +558,10 @@ export function App() {
         setSettingsOpen(true);
         return;
       }
+      if (rec.action === "guide") {
+        openGuide();
+        return;
+      }
       if (rec.action === "theme" && isThemePref(rec.theme)) {
         void applyThemePref(rec.theme);
       }
@@ -384,7 +588,6 @@ export function App() {
   }
 
   async function onWikiClick(target: string, _broken: boolean): Promise<void> {
-    const pageId = activeIdRef.current;
     let files = cardsRef.current.map((card) => card.relPath);
     if (typeof window.api?.docs?.tree === "function") {
       const tree = await window.api.docs.tree();
@@ -400,27 +603,7 @@ export function App() {
     } else {
       relPath = resolved.relPath;
     }
-    setUserOpenedByPage((current) => {
-      const next = setUserOpenedForPage(
-        current,
-        pageId,
-        addUserOpened(userOpenedForPage(current, pageId), relPath)
-      );
-      userOpenedByPageRef.current = next;
-      return next;
-    });
-    setCards((current) => {
-      if (current.some((card) => card.relPath === relPath)) return current;
-      return [...current, { relPath, reasons: [{ type: "user" }] }];
-    });
-    if (typeof window.api?.docs?.open === "function") {
-      const result = await window.api.docs.open(pageId, relPath);
-      const rec = asRecord(result);
-      if (rec && Array.isArray(rec.cards) && isActivePageEvent(pageId, activeIdRef.current)) {
-        applyServerCards(pageId, rec.cards as DocCardModel[]);
-      }
-    }
-    setScrollToRel(relPath);
+    await openUserDoc(relPath);
   }
 
   function onWorkspaceReplaced(root?: string): void {
@@ -461,14 +644,12 @@ export function App() {
         serverEnabled={startEnabled(hasWorkspace)}
         running={serverRunning}
         onServerStart={() => {
-          setServerRunning(true);
-          return Promise.resolve(window.api.server.start()).catch(() => setServerRunning(false));
+          startServer();
         }}
         onServerStop={() => {
-          setServerRunning(false);
-          void window.api.server.stop();
+          stopServer();
         }}
-        onOpenGuide={() => {}}
+        onOpenGuide={() => openGuide()}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       {mode === "workbench" && workspaceError != null && (
@@ -508,7 +689,7 @@ export function App() {
       />
       )}
       <div className="body">
-        <WorkspaceRail />
+        <WorkspaceRail panel={railPanel} onPanelChange={setRailPanel} />
         {mode !== "workbench" ? (
           <SettingsView
             mode={mode}
@@ -527,10 +708,7 @@ export function App() {
             <BrowserPane
               path={active.path}
               onPathChange={(path) => {
-                setPages((current) =>
-                  current.map((page) => (page.id === active.id ? { ...page, path } : page))
-                );
-                void window.api.page.setPath(active.id, path);
+                setActivePath(path);
               }}
             />
             <DocCardStack
@@ -561,6 +739,14 @@ export function App() {
         branch={branch}
         serverOn={serverRunning}
         pagePath={active.path}
+      />
+      <QuickGuide
+        open={guideOpen}
+        items={guideItems}
+        query={guideQuery}
+        onQuery={setGuideQuery}
+        onClose={closeGuide}
+        onPick={onPickGuideItem}
       />
       <div data-testid="dialog-missing-mains" hidden={missing == null}>
         {missing?.map((src) => (

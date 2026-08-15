@@ -52,10 +52,11 @@ export function visibleGuideCommands(input: {
   hasWorkspace: boolean;
   settingsOpen: boolean;
   serverRunning: boolean;
+  pendingRoot?: string | null;
 }): GuideCommand[] {
   return GUIDE_COMMANDS.filter((command) => {
     if (!input.hasWorkspace && NEEDS_WORKSPACE.has(command.id)) return false;
-    if (command.id === "back-to-workbench" && !input.settingsOpen) return false;
+    if (command.id === "back-to-workbench" && !input.settingsOpen && !input.pendingRoot) return false;
     if (command.id === "start-server" && input.serverRunning) return false;
     if (command.id === "stop-server" && !input.serverRunning) return false;
     return true;

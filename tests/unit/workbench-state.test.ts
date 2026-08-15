@@ -48,4 +48,14 @@ describe("visibleGuideCommands", () => {
     expect(ids).not.toContain("start-server");
     expect(ids).toContain("back-to-workbench");
   });
+
+  it("shows back when pendingRoot is set even if settings are closed", () => {
+    const ids = visibleGuideCommands({
+      hasWorkspace: true,
+      settingsOpen: false,
+      serverRunning: false,
+      pendingRoot: "/tmp/docs",
+    }).map((c) => c.id);
+    expect(ids).toContain("back-to-workbench");
+  });
 });

@@ -1,9 +1,12 @@
 import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 
-type RailPanel = "files" | "git" | "rejected" | "logs";
+export type RailPanel = "files" | "git" | "rejected" | "logs";
 
-export function WorkspaceRail() {
-  const [panel, setPanel] = useState<RailPanel | null>(null);
+export function WorkspaceRail(props: {
+  panel: RailPanel | null;
+  onPanelChange: (panel: RailPanel | null) => void;
+}) {
+  const panel = props.panel;
   const [files, setFiles] = useState<string[]>([]);
   const [rejected, setRejected] = useState<string[]>([]);
   const [logs, setLogs] = useState("");
@@ -44,7 +47,7 @@ export function WorkspaceRail() {
   }, []);
 
   function toggle(next: RailPanel): void {
-    setPanel((current) => (current === next ? null : next));
+    props.onPanelChange(panel === next ? null : next);
     setMenu(null);
   }
 
