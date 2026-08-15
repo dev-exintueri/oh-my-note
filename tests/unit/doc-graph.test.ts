@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyDoc,
+  hopsFromMains,
+  incoming,
+  isOrphan,
+  rebuildGraph,
+  removeDoc,
+} from "../../src/shared/doc-graph";
+
+const home = `---
+source: src/Home.tsx
+---
+# Home
+[[auth]]
+`;
+const auth = `# auth\n`;
+
+describe("doc-graph", () => {
+  it("rebuilds source and outgoing links", () => {
+    const graph = rebuildGraph([
+      { relPath: "src/Home.md", content: home },
+      { relPath: "auth.md", content: auth },
+    ]);
+    expect(graph.docs["src/Home.md"]).toEqual({ source: "src/Home.tsx", out: ["auth.md"] });
+    expect(incoming(graph, "auth.md")).toEqual(["src/Home.md"]);
+    expect(hopsFromMains(graph, ["src/Home.md"])).toEqual([
+      { fromRel: "src/Home.md", toRel: "auth.md" },
+    ]);
+    expect(isOrphan(graph, "auth.md")).toBe(false);
+  });
+
+  it("treats notes with no source and no inbound links as orphans", () => {
+    const graph = rebuildGraph([{ relPath: "lone.md", content: "# lone\n" }]);
+    expect(isOrphan(graph, "lone.md")).toBe(true);
+  });
+
+  it("applies and removes a single doc", () => {
+    let graph = rebuildGraph([{ relPath: "src/Home.md", content: home }]);
+    graph = applyDoc(graph, "auth.md", auth);
+    expect(incoming(graph, "auth.md")).toEqual(["src/Home.md"]);
+    graph = applyDoc(graph, "src/Home.md", `---\nsource: src/Home.tsx\n---\n# Home\n`);
+    expect(hopsFromMains(graph, ["src/Home.md"])).toEqual([]);
+    graph = removeDoc(graph, "auth.md");
+    expect(graph.docs["auth.md"]).toBeUndefined();
+  });
+
+  it("does not hop to missing files and ignores vault-escaping links", () => {
+    const graph = rebuildGraph([
+      {
+        relPath: "src/Home.md",
+        content: `---\nsource: src/Home.tsx\n---\n[[Missing]] [[../x]]\n`,
+      },
+    ]);
+    expect(graph.docs["src/Home.md"].out).toEqual(["Missing.md"]);
+    expect(hopsFromMains(graph, ["src/Home.md"])).toEqual([]);
+  });
+});
