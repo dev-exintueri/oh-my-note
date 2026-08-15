@@ -461,7 +461,7 @@ export function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [guideOpen, guideQuery, hasWorkspace, settingsOpen, serverRunning, pendingRoot]);
+  }, [guideOpen, guideQuery, hasWorkspace, settingsOpen, serverRunning, pendingRoot, settingsValues.startCommand, settingsValues.origin]);
 
   useEffect(() => {
     void window.api.workspace.state().then((state) => {
