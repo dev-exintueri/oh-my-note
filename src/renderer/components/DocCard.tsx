@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ensureSourceFrontmatter } from "../../shared/main-doc";
+import { createDebouncedWrite } from "../lib/debounced-doc-write";
 import { MdEditor, type MdEditorMode } from "./MdEditor";
 
 const MODE_CYCLE: MdEditorMode[] = ["source", "preview", "split"];
@@ -14,8 +15,27 @@ export function DocCard(props: {
 }) {
   const [mode, setMode] = useState<MdEditorMode>("source");
   const [value, setValue] = useState("");
-  const writeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const files = props.files ?? [];
+
+  const relPathRef = useRef(props.relPath);
+  const sourceRelRef = useRef(props.sourceRel);
+  relPathRef.current = props.relPath;
+  sourceRelRef.current = props.sourceRel;
+
+  const debouncedWrite = useRef(
+    createDebouncedWrite({
+      delayMs: WRITE_DEBOUNCE_MS,
+      write: (content) => {
+        const relPath = relPathRef.current;
+        if (!relPath || typeof window.api?.docs?.write !== "function") return;
+        const toSave =
+          sourceRelRef.current != null
+            ? ensureSourceFrontmatter(content, sourceRelRef.current)
+            : content;
+        void window.api.docs.write(relPath, toSave);
+      },
+    })
+  ).current;
 
   useEffect(() => {
     if (!props.relPath || typeof window.api?.docs?.read !== "function") return;
@@ -31,21 +51,9 @@ export function DocCard(props: {
 
   useEffect(() => {
     return () => {
-      if (writeTimer.current) clearTimeout(writeTimer.current);
+      debouncedWrite.flush();
     };
-  }, []);
-
-  function scheduleWrite(next: string): void {
-    if (!props.relPath || typeof window.api?.docs?.write !== "function") return;
-    if (writeTimer.current) clearTimeout(writeTimer.current);
-    writeTimer.current = setTimeout(() => {
-      const toSave =
-        props.sourceRel != null
-          ? ensureSourceFrontmatter(next, props.sourceRel)
-          : next;
-      void window.api.docs.write(props.relPath!, toSave);
-    }, WRITE_DEBOUNCE_MS);
-  }
+  }, [debouncedWrite]);
 
   function cycleMode(): void {
     setMode((current) => {
@@ -73,7 +81,9 @@ export function DocCard(props: {
         files={files}
         onChange={(next) => {
           setValue(next);
-          scheduleWrite(next);
+          if (props.relPath && typeof window.api?.docs?.write === "function") {
+            debouncedWrite.schedule(next);
+          }
         }}
         onWikiClick={(target, broken) => {
           props.onWikiClick?.(target, broken);
