@@ -10,5 +10,5 @@
     "jsx": "react-jsx",
     "types": ["vitest/globals"]
   },
-  "include": ["src/**/*", "tests/**/*", "vitest.config.ts", "electron.vite.config.ts"]
+  "include": ["src/**/*", "tests/**/*", "vitest.config.ts", "electron.vite.config.ts", "playwright.config.ts"]
 }

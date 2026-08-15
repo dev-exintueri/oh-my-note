@@ -17,6 +17,7 @@ export function canEmitCdpSources(sources: string[], loadFinished: boolean): boo
 type ScriptParsed = {
   url?: string;
   sourceMapURL?: string;
+  header?: { sourceURL?: string };
 };
 
 function parseDataSourceMap(url: string): { sources?: string[] } | null {
@@ -87,11 +88,22 @@ export function attachCdpSourceIndex(
     }
   };
 
+  const ingestUrl = (url: string | undefined): void => {
+    if (!url) return;
+    ingestMap({ sources: [url] }, url);
+  };
+
   const dbg = webContents.debugger;
   const onMessage = (_event: unknown, method: string, params: ScriptParsed): void => {
+    if (method === "CSS.styleSheetAdded") {
+      ingestUrl(params.header?.sourceURL);
+      bumpIdle("script-parsed");
+      return;
+    }
     if (method !== "Debugger.scriptParsed") return;
     const myGen = generation;
     void (async () => {
+      ingestUrl(params.url);
       if (params.sourceMapURL) {
         const loaded = await fetchSourceMap(params.sourceMapURL, params.url ?? "");
         if (myGen !== generation) return;
@@ -125,6 +137,8 @@ export function attachCdpSourceIndex(
   }
   dbg.on("message", onMessage);
   void dbg.sendCommand("Debugger.enable").catch(() => {});
+  void dbg.sendCommand("DOM.enable").catch(() => {});
+  void dbg.sendCommand("CSS.enable").catch(() => {});
   webContents.on("did-navigate", onNavigated);
   webContents.on("did-finish-load", onFinished);
 

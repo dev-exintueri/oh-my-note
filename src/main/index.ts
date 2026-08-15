@@ -14,7 +14,7 @@ import { addUserOpened, forgetDocRel } from "../shared/page-user-opened";
 import { addRejected, missingMainSources, removeRejected } from "../shared/rejected-mains";
 import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
 import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
-import { DEFAULT_LOCAL, writeLocal } from "./config-io";
+import { DEFAULT_LOCAL, sharedSettingsExists, writeLocal } from "./config-io";
 import { DevServer } from "./dev-server";
 import { WorkspaceWatcher } from "./file-watcher";
 import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
@@ -233,13 +233,37 @@ function writeMainTemplates(sources: string[]): void {
   }
 }
 
+function isE2E(): boolean {
+  return process.env.MY_APP_NOTE_E2E === "1";
+}
+
+function workspaceArg(): string | null {
+  const arg = process.argv.find((value) => value.startsWith("--workspace="));
+  return arg ? arg.slice("--workspace=".length) : null;
+}
+
 async function pickDirectory(): Promise<string | null> {
+  if (isE2E()) {
+    const docs = process.env.E2E_DOCS || workspaceArg();
+    return docs && docs.length > 0 ? docs : null;
+  }
   if (!mainWindow) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ["openDirectory", "createDirectory"],
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   return result.filePaths[0];
+}
+
+function maybeOpenWorkspaceFromArg(): void {
+  const root = workspaceArg();
+  if (!root || !sharedSettingsExists(root)) return;
+  try {
+    const opened = openWorkspace(root);
+    attachWorkspace(root, opened.shared, opened.local);
+  } catch {
+    // ignore invalid --workspace= paths in e2e / CLI
+  }
 }
 
 function fail(err: unknown): { ok: false; error: string } {
@@ -284,7 +308,8 @@ function registerIpc(): void {
         },
       };
       createWorkspace(root, nextShared);
-      const nextLocal: LocalSettings = { ...DEFAULT_LOCAL, frontendPath: payload.frontendPath };
+      const frontendPath = payload.frontendPath || process.env.E2E_FRONTEND || "";
+      const nextLocal: LocalSettings = { ...DEFAULT_LOCAL, frontendPath };
       writeLocal(root, nextLocal);
       attachWorkspace(root, nextShared, nextLocal);
       return { ok: true, root, shared: nextShared, local: nextLocal };
@@ -449,6 +474,7 @@ app.setName("my-app-note");
 app.whenReady().then(() => {
   registerIpc();
   createWindow();
+  maybeOpenWorkspaceFromArg();
 });
 
 app.on("window-all-closed", () => {

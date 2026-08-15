@@ -57,7 +57,7 @@ export function DocCardStack(props: {
   useEffect(() => {
     if (!props.scrollToRel) return;
     const el = cardRefs.current.get(props.scrollToRel);
-    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    el?.scrollIntoView({ block: "start", behavior: "instant" });
     props.onScrolled?.();
   }, [props.scrollToRel, props.onScrolled]);
 

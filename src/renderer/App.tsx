@@ -245,7 +245,9 @@ export function App() {
           });
         }}
         onServerStart={() => {
-          void window.api.server.start();
+          void window.api.server.start().catch(() => {
+            // START_FAILED / ORIGIN_TIMEOUT: logs still stream to the rail.
+          });
         }}
         onServerStop={() => {
           void window.api.server.stop();
@@ -306,7 +308,10 @@ export function App() {
         <OpenDocTabs
           files={cards.map((card) => card.relPath)}
           activeId={activeCard}
-          onSelect={(relPath) => setScrollToRel(relPath)}
+          onSelect={(relPath) => {
+            setActiveCard(relPath);
+            setScrollToRel(relPath);
+          }}
         />
         <WorkspaceRail />
       </div>

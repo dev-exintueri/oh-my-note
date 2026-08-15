@@ -82,7 +82,12 @@ export function DocCard(props: {
   }
 
   return (
-    <article className="doc-card" data-testid="doc-card">
+    <article
+      className="doc-card"
+      data-testid="doc-card"
+      data-rel-path={props.relPath}
+      data-source-rel={props.sourceRel ?? ""}
+    >
       <header data-testid="doc-card-header">
         <span>{props.fileName}</span>
         <button
