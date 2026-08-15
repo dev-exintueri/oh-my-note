@@ -71,7 +71,7 @@ describe("reattachWatcherIfPathChanged", () => {
     expect(calls).toEqual(["close", "watch:/docs:/new-frontend"]);
   });
 
-  it("closes the watcher and does not watch when the new frontendPath is empty", () => {
+  it("does not close the watcher when the new frontendPath is empty", () => {
     const watcher = { close: vi.fn(), watch: vi.fn() };
 
     reattachWatcherIfPathChanged({
@@ -81,7 +81,7 @@ describe("reattachWatcherIfPathChanged", () => {
       nextFrontendPath: "",
     });
 
-    expect(watcher.close).toHaveBeenCalledOnce();
+    expect(watcher.close).not.toHaveBeenCalled();
     expect(watcher.watch).not.toHaveBeenCalled();
   });
 });

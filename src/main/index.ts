@@ -20,7 +20,14 @@ import { parseUiSettings, writeUiSettings } from "../shared/ui-settings";
 import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
 import { readPrefs, writePrefs } from "./app-prefs";
 import { buildAppMenu } from "./app-menu";
-import { DEFAULT_LOCAL, mergeSharedSettingsPatch, sharedSettingsExists, writeLocal, writeShared } from "./config-io";
+import {
+  applyLocalFrontendPathPatch,
+  DEFAULT_LOCAL,
+  mergeSharedSettingsPatch,
+  sharedSettingsExists,
+  writeLocal,
+  writeShared,
+} from "./config-io";
 import { DevServer } from "./dev-server";
 import { searchMarkdown } from "./docs-search";
 import { WorkspaceWatcher } from "./file-watcher";
@@ -551,17 +558,22 @@ function registerIpc(): void {
         if (patch.shared) {
           nextShared = mergeSharedSettingsPatch(shared, patch.shared);
         }
+        let frontendPathChanged = false;
         if (patch.local) {
+          const applied = applyLocalFrontendPathPatch(
+            local.frontendPath,
+            typeof patch.local.frontendPath === "string" ? patch.local.frontendPath : undefined
+          );
+          if (!applied.ok) return { ok: false, error: applied.error };
+          frontendPathChanged = applied.changed;
           nextLocal = {
             ...local,
-            frontendPath:
-              typeof patch.local.frontendPath === "string" ? patch.local.frontendPath : local.frontendPath,
+            frontendPath: applied.frontendPath,
             githubToken: patch.local.githubToken !== undefined ? patch.local.githubToken : local.githubToken,
             ui: patch.local.ui !== undefined ? { ...local.ui, ...patch.local.ui } : local.ui,
           };
         }
 
-        const frontendPathChanged = typeof patch.local?.frontendPath === "string";
         const githubUrlChanged =
           typeof patch.shared?.githubUrl === "string" && patch.shared.githubUrl.length > 0;
         if ((frontendPathChanged || githubUrlChanged) && nextLocal.frontendPath.length > 0) {

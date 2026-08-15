@@ -78,6 +78,22 @@ export function parseSharedSettings(raw: unknown): SharedSettings {
   };
 }
 
+export function applyLocalFrontendPathPatch(
+  current: string,
+  patch: string | undefined
+): { ok: true; frontendPath: string; changed: boolean } | { ok: false; error: "empty" } {
+  if (typeof patch !== "string") {
+    return { ok: true, frontendPath: current, changed: false };
+  }
+  if (patch.length === 0) {
+    if (current.length === 0) {
+      return { ok: true, frontendPath: current, changed: false };
+    }
+    return { ok: false, error: "empty" };
+  }
+  return { ok: true, frontendPath: patch, changed: patch !== current };
+}
+
 export function mergeSharedSettingsPatch(
   current: SharedSettings,
   patch: Partial<SharedSettings["frontend"]>

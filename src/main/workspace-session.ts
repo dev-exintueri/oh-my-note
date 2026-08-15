@@ -18,8 +18,7 @@ export function reattachWatcherIfPathChanged(args: {
   nextFrontendPath: string;
 }): void {
   if (args.previousFrontendPath === args.nextFrontendPath) return;
+  if (!args.nextFrontendPath) return;
   args.watcher.close();
-  if (args.nextFrontendPath) {
-    args.watcher.watch(args.root, args.nextFrontendPath);
-  }
+  args.watcher.watch(args.root, args.nextFrontendPath);
 }

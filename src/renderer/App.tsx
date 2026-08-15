@@ -408,6 +408,7 @@ export function App() {
     }
     if (item.run.type === "doc") {
       void openUserDoc(item.run.relPath);
+      backToWorkbench();
       return;
     }
     runGuideCommand(item.run.id);
@@ -660,11 +661,12 @@ export function App() {
         tabs={pages}
         activeId={active.id}
         onActivate={(id) => {
-          setSettingsOpen(false);
+          backToWorkbench();
           selectPage(id);
           void window.api.page.activate(id);
         }}
         onAdd={() => {
+          backToWorkbench();
           const id = crypto.randomUUID();
           setPages((current) => [...current, { id, path: "/" }]);
           selectPage(id);

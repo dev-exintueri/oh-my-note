@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mergeSharedSettingsPatch, readLocal, readShared } from "../../src/main/config-io";
+import {
+  applyLocalFrontendPathPatch,
+  mergeSharedSettingsPatch,
+  readLocal,
+  readShared,
+} from "../../src/main/config-io";
 
 function writeConfig(root: string, name: string, value: unknown): void {
   mkdirSync(join(root, ".config"), { recursive: true });
@@ -101,6 +106,47 @@ describe("mergeSharedSettingsPatch", () => {
         origin: "http://localhost:3000",
         ignore: ["dist/**"],
       },
+    });
+  });
+});
+
+describe("applyLocalFrontendPathPatch", () => {
+  it("does not treat an identical frontendPath as a change", () => {
+    expect(applyLocalFrontendPathPatch("/app", "/app")).toEqual({
+      ok: true,
+      frontendPath: "/app",
+      changed: false,
+    });
+  });
+
+  it("reports a real frontendPath change", () => {
+    expect(applyLocalFrontendPathPatch("/old", "/new")).toEqual({
+      ok: true,
+      frontendPath: "/new",
+      changed: true,
+    });
+  });
+
+  it("rejects clearing a stored frontendPath", () => {
+    expect(applyLocalFrontendPathPatch("/app", "")).toEqual({
+      ok: false,
+      error: "empty",
+    });
+  });
+
+  it("keeps an already-empty frontendPath without writing a change", () => {
+    expect(applyLocalFrontendPathPatch("", "")).toEqual({
+      ok: true,
+      frontendPath: "",
+      changed: false,
+    });
+  });
+
+  it("ignores an omitted patch", () => {
+    expect(applyLocalFrontendPathPatch("/app", undefined)).toEqual({
+      ok: true,
+      frontendPath: "/app",
+      changed: false,
     });
   });
 });

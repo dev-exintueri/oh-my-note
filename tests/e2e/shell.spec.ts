@@ -59,6 +59,63 @@ test("quick guide opens and can open a doc by name", async () => {
   }
 });
 
+test("page tab click leaves settings", async () => {
+  const dirs = createTempWorkspace();
+  const { app, page } = await launchApp(dirs.docs, { E2E_FRONTEND: dirs.frontend });
+  try {
+    await completeWizard(page, dirs);
+    await waitForConfigFiles(dirs.docs);
+    await page.getByTestId("title-settings").click();
+    await expect(page.getByTestId("settings-view")).toBeVisible();
+    await page.getByTestId("page-tab").click();
+    await expect(page.getByTestId("settings-view")).toHaveCount(0);
+    await expect(page.getByTestId("path-input")).toBeVisible();
+  } finally {
+    await app.close();
+    cleanupTemp(dirs.root);
+  }
+});
+
+test("new tab button leaves settings and shows the page", async () => {
+  const dirs = createTempWorkspace();
+  const { app, page } = await launchApp(dirs.docs, { E2E_FRONTEND: dirs.frontend });
+  try {
+    await completeWizard(page, dirs);
+    await waitForConfigFiles(dirs.docs);
+    await page.getByTestId("title-settings").click();
+    await expect(page.getByTestId("settings-view")).toBeVisible();
+    await page.getByTestId("page-tab-add").click();
+    await expect(page.getByTestId("settings-view")).toHaveCount(0);
+    await expect(page.getByTestId("path-input")).toBeVisible();
+    await expect(page.getByTestId("page-tab")).toHaveCount(2);
+  } finally {
+    await app.close();
+    cleanupTemp(dirs.root);
+  }
+});
+
+test("quick guide file pick leaves settings and opens the doc", async () => {
+  const dirs = createTempWorkspace();
+  const { app, page } = await launchApp(dirs.docs, { E2E_FRONTEND: dirs.frontend });
+  try {
+    await completeWizard(page, dirs);
+    await waitForConfigFiles(dirs.docs);
+    mkdirSync(join(dirs.docs, "notes"), { recursive: true });
+    writeFileSync(join(dirs.docs, "notes", "GuideHit.md"), "# GuideHit\nunique-guide-token\n");
+    await page.getByTestId("title-settings").click();
+    await expect(page.getByTestId("settings-view")).toBeVisible();
+    await page.getByTestId("title-guide").click();
+    await page.getByTestId("quick-guide-input").fill("GuideHit");
+    await expect(page.locator('[data-testid="quick-guide-item"][data-kind="file"]')).toBeVisible();
+    await page.locator('[data-testid="quick-guide-item"][data-kind="file"]').click();
+    await expect(page.getByTestId("doc-card")).toContainText("GuideHit");
+    await expect(page.getByTestId("settings-view")).toHaveCount(0);
+  } finally {
+    await app.close();
+    cleanupTemp(dirs.root);
+  }
+});
+
 test("text search shows a Text row", async () => {
   const dirs = createTempWorkspace();
   const { app, page } = await launchApp(dirs.docs, { E2E_FRONTEND: dirs.frontend });

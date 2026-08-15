@@ -85,11 +85,12 @@ function envRecord(extra: Record<string, string>): Record<string, string> {
 }
 
 export async function launchApp(tmpDocs: string, extraEnv: Record<string, string> = {}) {
+  const userDataDir = mkdtempSync(join(dirname(tmpDocs), "omn-user-"));
   const { _electron } = await import("playwright");
   const electronPath = String((await import("electron")).default);
   const app = await _electron.launch({
     executablePath: electronPath,
-    args: [".", `--workspace=${tmpDocs}`, "--no-sandbox"],
+    args: [`--user-data-dir=${userDataDir}`, ".", `--workspace=${tmpDocs}`, "--no-sandbox"],
     cwd: repoRoot,
     timeout: 60_000,
     env: envRecord({
