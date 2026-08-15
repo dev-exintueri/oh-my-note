@@ -49,10 +49,14 @@ contextBridge.exposeInMainWorld("api", {
     logs: () => invoke("server:logs"),
   },
   page: {
-    add: () => invoke("page:add"),
+    add: (id?: string) => invoke("page:add", id),
     close: (id: string) => invoke("page:close", id),
     activate: (id: string) => invoke("page:activate", id),
     setPath: (id: string, path: string) => invoke("page:setPath", id, path),
+  },
+  browser: {
+    setBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
+      ipcRenderer.send("browser:bounds", bounds),
   },
   docs: {
     read: (relPath: string) => invoke("docs:read", relPath),

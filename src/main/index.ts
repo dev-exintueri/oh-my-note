@@ -1,13 +1,19 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { LocalSettings, SharedSettings } from "../shared/types";
+import { recomputeGroup } from "../shared/doc-group";
+import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
+import { resolveMainDocRelPath, toPosix } from "../shared/path-mirror";
+import { addRejected, missingMainSources } from "../shared/rejected-mains";
+import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
+import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
 import { DEFAULT_LOCAL, writeLocal } from "./config-io";
 import { DevServer } from "./dev-server";
 import { WorkspaceWatcher } from "./file-watcher";
 import { docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
+import { PageSessionManager } from "./page-session";
 import { createWorkspace, openWorkspace } from "./workspace";
 import { attachWorkspaceSession } from "./workspace-session";
 
@@ -27,6 +33,13 @@ let local: LocalSettings | null = null;
 
 const server = new DevServer();
 const watcher = new WorkspaceWatcher();
+const pageCards = new Map<string, DocCard[]>();
+const pageUserOpened = new Map<string, string[]>();
+let pendingMains: { pageId: string; missing: string[] } | null = null;
+
+const pages = new PageSessionManager((pageId, sources) => {
+  handleCollectedSources(pageId, sources);
+});
 
 function send(channel: string, ...args: unknown[]): void {
   mainWindow?.webContents.send(channel, ...args);
@@ -46,11 +59,152 @@ function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: Lo
   workspaceRoot = root;
   shared = nextShared;
   local = nextLocal;
+  pages.configure({
+    origin: nextShared.frontend.origin,
+    frontendRoot: nextLocal.frontendPath,
+    ignore: nextShared.frontend.ignore ?? [],
+  });
 }
 
 function requireRoot(): string {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   return workspaceRoot;
+}
+
+function safeDocAbs(relPath: string): string {
+  const root = resolve(requireRoot());
+  const abs = resolve(root, relPath);
+  if (abs !== root && !abs.startsWith(root + sep)) throw new Error("INVALID_PATH");
+  return abs;
+}
+
+function listVaultMarkdown(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      if (name === ".git" || name === "node_modules" || name === ".config") continue;
+      const abs = join(dir, name);
+      if (statSync(abs).isDirectory()) walk(abs);
+      else if (name.toLowerCase().endsWith(".md")) out.push(toPosix(relative(root, abs)));
+    }
+  };
+  walk(root);
+  return out;
+}
+
+function existingMains(root: string): { relPath: string; sourceRel: string }[] {
+  const out: { relPath: string; sourceRel: string }[] = [];
+  for (const rel of listVaultMarkdown(root)) {
+    const source = readSourceFrontmatter(readFileSync(join(root, rel), "utf8"));
+    if (source) out.push({ relPath: rel, sourceRel: toPosix(source) });
+  }
+  return out;
+}
+
+function knownMainSources(
+  loaded: string[],
+  existing: { relPath: string; sourceRel: string }[],
+  root: string
+): Set<string> {
+  const bySource = new Set(existing.map((e) => toPosix(e.sourceRel)));
+  const known = new Set<string>();
+  for (const src of loaded) {
+    const posix = toPosix(src);
+    if (bySource.has(posix)) {
+      known.add(posix);
+      continue;
+    }
+    const resolved = resolveMainDocRelPath(src, existing);
+    if (existsSync(join(root, resolved))) known.add(posix);
+  }
+  return known;
+}
+
+function mainsForLoaded(
+  loaded: string[],
+  existing: { relPath: string; sourceRel: string }[],
+  root: string
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const src of loaded) {
+    const owner = existing.find((e) => toPosix(e.sourceRel) === toPosix(src));
+    if (owner) {
+      map.set(src, owner.relPath);
+      continue;
+    }
+    const resolved = resolveMainDocRelPath(src, existing);
+    if (existsSync(join(root, resolved))) map.set(src, resolved);
+  }
+  return map;
+}
+
+function wikiHopsFor(mains: Map<string, string>, root: string): { fromRel: string; toRel: string }[] {
+  const files = listVaultMarkdown(root);
+  const hops: { fromRel: string; toRel: string }[] = [];
+  const seen = new Set<string>();
+  for (const mainRel of mains.values()) {
+    let content = "";
+    try {
+      content = readFileSync(join(root, mainRel), "utf8");
+    } catch {
+      continue;
+    }
+    for (const link of parseWikiLinks(content)) {
+      const resolved = resolveWikiTarget(link.target, files);
+      if (resolved.kind === "broken") continue;
+      const key = `${mainRel}\0${resolved.relPath}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      hops.push({ fromRel: mainRel, toRel: resolved.relPath });
+    }
+  }
+  return hops;
+}
+
+function recomputeAndSend(pageId: string, sources: string[]): DocCard[] {
+  const root = requireRoot();
+  const existing = existingMains(root);
+  const mains = mainsForLoaded(sources, existing, root);
+  const { cards } = recomputeGroup({
+    previous: pageCards.get(pageId) ?? [],
+    loadedSources: sources,
+    mains,
+    wikiHops: wikiHopsFor(mains, root),
+    userOpened: pageUserOpened.get(pageId) ?? [],
+  });
+  pageCards.set(pageId, cards);
+  send("events:sources", sources, cards);
+  return cards;
+}
+
+function handleCollectedSources(pageId: string, sources: string[]): void {
+  if (!workspaceRoot || !local) return;
+  const existing = existingMains(workspaceRoot);
+  const missing = missingMainSources(
+    sources,
+    local.rejectedMains,
+    knownMainSources(sources, existing, workspaceRoot)
+  );
+  recomputeAndSend(pageId, sources);
+  if (missing.length > 0) {
+    pendingMains = { pageId, missing };
+    send("events:missing-mains", missing);
+  } else {
+    pendingMains = null;
+  }
+}
+
+function writeMainTemplates(sources: string[]): void {
+  const root = requireRoot();
+  const existing = existingMains(root);
+  for (const src of sources) {
+    const rel = resolveMainDocRelPath(src, existing);
+    const abs = join(root, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, renderMainDocTemplate(src), "utf8");
+    watcher.markSelfWrite(abs);
+    existing.push({ relPath: rel, sourceRel: toPosix(src) });
+  }
 }
 
 async function pickDirectory(): Promise<string | null> {
@@ -81,6 +235,7 @@ function createWindow(): void {
     },
   });
   mainWindow.setTitle("my-app-note");
+  pages.attachWindow(mainWindow);
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -132,23 +287,70 @@ function registerIpc(): void {
   ipcMain.handle("server:start", async () => {
     if (!local || !shared) throw new Error("NO_WORKSPACE");
     await server.start(local.frontendPath, shared.frontend.startCommand, shared.frontend.origin);
+    pages.loadAll();
   });
   ipcMain.handle("server:stop", async () => {
     server.stop();
   });
   ipcMain.handle("server:logs", async () => server.logs);
 
-  ipcMain.handle("page:add", async () => ({ path: "/" }));
-  ipcMain.handle("page:close", async () => null);
-  ipcMain.handle("page:activate", async () => null);
-  ipcMain.handle("page:setPath", async () => null);
+  ipcMain.handle("page:add", async (_event, id?: string) => {
+    const pageId = id ?? `page-${Date.now()}`;
+    pages.add(pageId, "/");
+    return { id: pageId, path: "/" };
+  });
+  ipcMain.handle("page:close", async (_event, id: string) => {
+    pages.close(id);
+    pageCards.delete(id);
+    pageUserOpened.delete(id);
+  });
+  ipcMain.handle("page:activate", async (_event, id: string) => {
+    pages.activate(id);
+    const session = pages.get(id);
+    send("events:sources", session?.sources ?? [], pageCards.get(id) ?? []);
+  });
+  ipcMain.handle("page:setPath", async (_event, id: string, path: string) => {
+    pages.setPath(id, path);
+  });
 
-  ipcMain.handle("docs:read", async () => "");
-  ipcMain.handle("docs:write", async () => null);
-  ipcMain.handle("docs:create", async () => null);
-  ipcMain.handle("docs:tree", async () => []);
+  ipcMain.on("browser:bounds", (_event, bounds: { x: number; y: number; width: number; height: number }) => {
+    pages.setBounds(bounds);
+  });
 
-  ipcMain.handle("mains:respond", async () => null);
+  ipcMain.handle("docs:read", async (_event, relPath: string) => {
+    return readFileSync(safeDocAbs(relPath), "utf8");
+  });
+  ipcMain.handle("docs:write", async (_event, relPath: string, content: string) => {
+    const abs = safeDocAbs(relPath);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content, "utf8");
+    watcher.markSelfWrite(abs);
+  });
+  ipcMain.handle("docs:create", async (_event, relPath: string, content: string) => {
+    const abs = safeDocAbs(relPath);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content, "utf8");
+    watcher.markSelfWrite(abs);
+  });
+  ipcMain.handle("docs:tree", async () => listVaultMarkdown(requireRoot()));
+
+  ipcMain.handle("mains:respond", async (_event, payload: { accept: boolean }) => {
+    if (!pendingMains || !local || !workspaceRoot) {
+      return { cards: [] };
+    }
+    const { pageId, missing } = pendingMains;
+    pendingMains = null;
+    if (payload.accept) {
+      writeMainTemplates(missing);
+    } else {
+      let rejected = local.rejectedMains;
+      for (const src of missing) rejected = addRejected(rejected, src);
+      local = { ...local, rejectedMains: rejected };
+      writeLocal(workspaceRoot, local);
+    }
+    const loaded = pages.get(pageId)?.sources ?? [];
+    return { cards: recomputeAndSend(pageId, loaded) };
+  });
   ipcMain.handle("rejected:list", async () => local?.rejectedMains ?? []);
   ipcMain.handle("rejected:remove", async () => null);
   ipcMain.handle("rejected:create", async () => null);
@@ -180,6 +382,7 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  pages.destroyAll();
   watcher.close();
   server.stop();
   if (process.platform !== "darwin") app.quit();

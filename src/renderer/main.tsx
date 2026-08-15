@@ -22,10 +22,13 @@ declare global {
         logs: () => Promise<unknown>;
       };
       page: {
-        add: () => Promise<unknown>;
+        add: (id?: string) => Promise<unknown>;
         close: (id: string) => Promise<unknown>;
         activate: (id: string) => Promise<unknown>;
         setPath: (id: string, path: string) => Promise<unknown>;
+      };
+      browser: {
+        setBounds: (bounds: { x: number; y: number; width: number; height: number }) => void;
       };
       docs: {
         read: (relPath: string) => Promise<unknown>;
@@ -33,6 +36,10 @@ declare global {
         create: (relPath: string, content: string) => Promise<unknown>;
         tree: () => Promise<unknown>;
       };
+      mains: {
+        respond: (payload: { accept: boolean }) => Promise<unknown>;
+      };
+      on(channel: string, listener: (...args: unknown[]) => void): () => void;
     };
   }
 }
