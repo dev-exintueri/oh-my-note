@@ -14,6 +14,7 @@ import {
   updatePendingMains
 } from "../shared/page-events";
 import { forgetDocRel } from "../shared/page-user-opened";
+import { dropLoadedSource } from "../shared/loaded-sources";
 import { addRejected, removeRejected } from "../shared/rejected-mains";
 import { addRecentDoc, addRecentPage, emptyRecents } from "../shared/recents";
 import { planSourceActions } from "../shared/source-actions";
@@ -239,9 +240,11 @@ function dropLoadedFrontendSource(absPath: string): void {
   const sourceRel = toPosix(relative(local.frontendPath, absPath));
   if (!sourceRel || sourceRel.startsWith("..")) return;
   for (const pageId of pages.ids()) {
-    const sources = pages.get(pageId)?.sources ?? [];
-    if (!sources.some((src) => toPosix(src) === sourceRel)) continue;
-    const next = sources.filter((src) => toPosix(src) !== sourceRel);
+    const session = pages.get(pageId);
+    if (!session) continue;
+    const next = dropLoadedSource(session.sources, sourceRel);
+    if (next.length === session.sources.length) continue;
+    session.sources = next;
     const cards = recomputeCards(pageId, next);
     sendPageState(pageId, next, cards);
   }
