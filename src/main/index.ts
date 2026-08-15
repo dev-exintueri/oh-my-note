@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
@@ -35,7 +35,7 @@ import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
 import { listFrontendFiles } from "./frontend-tree";
 import { PageSessionManager } from "./page-session";
-import { createWorkspace, openWorkspace } from "./workspace";
+import { createWorkspace, directoryCreateBlockReason, openWorkspace } from "./workspace";
 import { listVaultMarkdown } from "./vault-md";
 import { attachWorkspaceSession, reattachWatcherIfPathChanged } from "./workspace-session";
 
@@ -374,7 +374,8 @@ function registerIpc(): void {
   ipcMain.handle("workspace:pickNew", async () => {
     const root = await pickDirectory();
     if (!root) return { ok: false, cancelled: true };
-    if (readdirSync(root).length > 0) return { ok: false, error: "Directory must be empty" };
+    const blocked = directoryCreateBlockReason(root);
+    if (blocked) return { ok: false, error: blocked };
     return { ok: true, root };
   });
 
@@ -392,6 +393,13 @@ function registerIpc(): void {
       attachWorkspace(root, opened.shared, opened.local);
       return { ok: true, root, shared: opened.shared, local: opened.local };
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message === "SETTINGS_MISSING") {
+        return { ok: false, error: "This folder is not a workspace. Use New Workspace on an empty folder." };
+      }
+      if (message === "SETTINGS_INVALID") {
+        return { ok: false, error: "Workspace settings are invalid." };
+      }
       return fail(err);
     }
   });

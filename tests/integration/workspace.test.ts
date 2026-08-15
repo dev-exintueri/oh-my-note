@@ -39,7 +39,43 @@ describe("createWorkspace", () => {
           ignore: []
         }
       })
-    ).toThrow(/empty/i);
+    ).toThrow(/not empty|empty/i);
+  });
+
+  it("allows a directory that only contains Finder noise", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
+    writeFileSync(join(root, ".DS_Store"), "");
+    createWorkspace(root, {
+      frontend: {
+        githubUrl: "https://github.com/org/the-app.git",
+        startCommand: "npm run dev",
+        origin: "http://localhost:5173",
+        ignore: [],
+      },
+    });
+    expect(readShared(root).frontend.githubUrl).toContain("the-app");
+  });
+
+  it("tells the user to open an existing workspace instead of creating", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
+    createWorkspace(root, {
+      frontend: {
+        githubUrl: "https://github.com/org/the-app.git",
+        startCommand: "npm run dev",
+        origin: "http://localhost:5173",
+        ignore: [],
+      },
+    });
+    expect(() =>
+      createWorkspace(root, {
+        frontend: {
+          githubUrl: "https://github.com/org/the-app.git",
+          startCommand: "npm run dev",
+          origin: "http://localhost:5173",
+          ignore: [],
+        },
+      })
+    ).toThrow(/Open Workspace/);
   });
 });
 
@@ -54,5 +90,16 @@ describe("openWorkspace", () => {
     mkdirSync(join(root, ".config"), { recursive: true });
     writeFileSync(join(root, ".config", "settings.json"), JSON.stringify({ frontend: {} }), "utf8");
     expect(() => openWorkspace(root)).toThrow(/SETTINGS_INVALID/);
+  });
+
+  it("openWorkspace accepts an empty githubUrl", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
+    mkdirSync(join(root, ".config"), { recursive: true });
+    writeFileSync(
+      join(root, ".config", "settings.json"),
+      JSON.stringify({ frontend: { githubUrl: "", startCommand: "", origin: "", ignore: [] } }),
+      "utf8"
+    );
+    expect(openWorkspace(root).shared.frontend.githubUrl).toBe("");
   });
 });

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { browserViewBounds } from "../../shared/browser-bounds";
 
 export function BrowserPane(props: {
   path: string;
   onPathChange: (path: string) => void;
   error: string | null;
+  overlayOpen?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(props.path);
@@ -14,25 +16,24 @@ export function BrowserPane(props: {
 
   useEffect(() => {
     const el = hostRef.current;
-    if (!el || typeof window.api?.browser?.setBounds !== "function") return;
+    if (typeof window.api?.browser?.setBounds !== "function") return;
     const send = (): void => {
-      const r = el.getBoundingClientRect();
-      window.api.browser.setBounds({
-        x: Math.round(r.x),
-        y: Math.round(r.y),
-        width: Math.round(r.width),
-        height: Math.round(r.height),
-      });
+      const r = el?.getBoundingClientRect();
+      window.api.browser.setBounds(
+        browserViewBounds(r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, props.overlayOpen === true)
+      );
     };
     send();
+    if (!el) return;
     const ro = new ResizeObserver(send);
     ro.observe(el);
     window.addEventListener("resize", send);
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", send);
+      window.api.browser.setBounds(browserViewBounds(null, true));
     };
-  }, []);
+  }, [props.overlayOpen]);
 
   function commit(): void {
     if (draft !== props.path) props.onPathChange(draft);
@@ -55,7 +56,11 @@ export function BrowserPane(props: {
         onBlur={commit}
         onKeyDown={onKeyDown}
       />
-      {props.error ? <p data-testid="page-error">{props.error}</p> : null}
+      {props.error ? (
+        <p className="page-error" data-testid="page-error">
+          {props.error}
+        </p>
+      ) : null}
       <div ref={hostRef} className="browser-placeholder" data-testid="browser-placeholder" />
     </section>
   );

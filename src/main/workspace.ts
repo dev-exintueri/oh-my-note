@@ -19,10 +19,25 @@ export {
   writeShared,
 } from "./config-io";
 
-export function createWorkspace(root: string, shared: SharedSettings): void {
-  const entries = readdirSync(root);
+const CREATE_NOISE = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+
+export function directoryCreateBlockReason(root: string): string | null {
+  if (sharedSettingsExists(root)) {
+    return "This folder is already a workspace. Use Open Workspace.";
+  }
+  const entries = readdirSync(root).filter(
+    (name) => !CREATE_NOISE.has(name) && !name.startsWith("._")
+  );
   if (entries.length > 0) {
-    throw new Error("Directory must be empty");
+    return "This folder is not empty. Choose an empty folder, or use Open Workspace.";
+  }
+  return null;
+}
+
+export function createWorkspace(root: string, shared: SharedSettings): void {
+  const blocked = directoryCreateBlockReason(root);
+  if (blocked) {
+    throw new Error(blocked);
   }
   execFileSync("git", ["init", root]);
   writeShared(root, shared);

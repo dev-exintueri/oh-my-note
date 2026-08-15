@@ -2,6 +2,103 @@ import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 
 export type RailPanel = "files" | "git" | "rejected" | "logs";
 
+function RailIcon(props: { name: RailPanel }): JSX.Element {
+  const common = {
+    width: 20,
+    height: 20,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (props.name === "files") {
+    return (
+      <svg {...common}>
+        <path d="M4 6.5h7.5L13 8.5H20v10.5H4z" />
+      </svg>
+    );
+  }
+  if (props.name === "git") {
+    return (
+      <svg {...common}>
+        <circle cx="6" cy="6" r="2.2" />
+        <circle cx="6" cy="18" r="2.2" />
+        <circle cx="18" cy="12" r="2.2" />
+        <path d="M6 8.2v7.6M6 12h9.5" />
+      </svg>
+    );
+  }
+  if (props.name === "rejected") {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M7 7l10 10" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <path d="M6 7h12M6 12h12M6 17h8" />
+    </svg>
+  );
+}
+
+function RailButton(props: {
+  panel: RailPanel;
+  testId: string;
+  title: string;
+  active: boolean;
+  onClick: () => void;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      data-testid={props.testId}
+      title={props.title}
+      aria-label={props.title}
+      data-active={props.active ? "true" : undefined}
+      onClick={props.onClick}
+    >
+      <RailIcon name={props.panel} />
+    </button>
+  );
+}
+
+function FileList(props: {
+  items: string[];
+  empty: string;
+  buttonTestId?: string;
+  onOpen?: (rel: string) => void;
+  onContextMenu?: (event: MouseEvent, rel: string) => void;
+}): JSX.Element {
+  if (props.items.length === 0) {
+    return <p className="rail-empty">{props.empty}</p>;
+  }
+  return (
+    <ul className="rail-file-list">
+      {props.items.map((rel) => (
+        <li key={rel} onContextMenu={(event) => props.onContextMenu?.(event, rel)}>
+          {props.onOpen ? (
+            <button
+              type="button"
+              data-testid={props.buttonTestId}
+              data-rel={rel}
+              onClick={() => props.onOpen?.(rel)}
+            >
+              {rel}
+            </button>
+          ) : (
+            rel
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function WorkspaceRail(props: {
   panel: RailPanel | null;
   onPanelChange: (panel: RailPanel | null) => void;
@@ -48,6 +145,24 @@ export function WorkspaceRail(props: {
 
   useEffect(() => {
     if (typeof window.api?.on !== "function") return;
+    const refreshOpenLists = (): void => {
+      if (panel === "files") void refreshFiles();
+      if (panel === "rejected") void refreshRejected();
+    };
+    const offChange = window.api.on("events:doc-change", refreshOpenLists);
+    const offDelete = window.api.on("events:doc-delete", refreshOpenLists);
+    const offSources = window.api.on("events:sources", refreshOpenLists);
+    const offMissing = window.api.on("events:missing-mains", refreshOpenLists);
+    return () => {
+      offChange();
+      offDelete();
+      offSources();
+      offMissing();
+    };
+  }, [panel]);
+
+  useEffect(() => {
+    if (typeof window.api?.on !== "function") return;
     return window.api.on("events:server-log", (chunk) => {
       if (typeof chunk === "string") setLogs((prev) => prev + chunk);
     });
@@ -75,47 +190,51 @@ export function WorkspaceRail(props: {
   return (
     <>
       <div className="activity-bar">
-        <button type="button" data-testid="rail-files" title="Files" onClick={() => toggle("files")}>
-          Files
-        </button>
-        <button type="button" data-testid="rail-git" title="Git" onClick={() => toggle("git")}>
-          Git
-        </button>
-        <button type="button" data-testid="rail-rejected" title="Rejected" onClick={() => toggle("rejected")}>
-          Rejected
-        </button>
-        <button type="button" data-testid="rail-logs" title="Logs" onClick={() => toggle("logs")}>
-          Logs
-        </button>
+        <RailButton
+          panel="files"
+          testId="rail-files"
+          title="Files"
+          active={panel === "files"}
+          onClick={() => toggle("files")}
+        />
+        <RailButton
+          panel="git"
+          testId="rail-git"
+          title="Git"
+          active={panel === "git"}
+          onClick={() => toggle("git")}
+        />
+        <RailButton
+          panel="rejected"
+          testId="rail-rejected"
+          title="Rejected"
+          active={panel === "rejected"}
+          onClick={() => toggle("rejected")}
+        />
+        <RailButton
+          panel="logs"
+          testId="rail-logs"
+          title="Logs"
+          active={panel === "logs"}
+          onClick={() => toggle("logs")}
+        />
       </div>
       {panel != null && (
         <div className="sidebar" data-panel={panel}>
           {panel === "files" && (
             <>
               <div data-testid="frontend-tree">
-                <p>Frontend</p>
-                <ul className="rail-file-list">
-                  {frontendFiles.map((rel) => (
-                    <li key={rel}>
-                      <button
-                        type="button"
-                        data-testid="frontend-file"
-                        data-rel={rel}
-                        onClick={() => props.onOpenFrontend?.(`/${rel}`)}
-                      >
-                        {rel}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <h2 className="rail-section-title">Frontend</h2>
+                <FileList
+                  items={frontendFiles}
+                  empty="No frontend files"
+                  buttonTestId="frontend-file"
+                  onOpen={(rel) => props.onOpenFrontend?.(`/${rel}`)}
+                />
               </div>
               <div data-testid="docs-tree">
-                <p>Docs</p>
-                <ul className="rail-file-list">
-                  {files.map((rel) => (
-                    <li key={rel}>{rel}</li>
-                  ))}
-                </ul>
+                <h2 className="rail-section-title">Docs</h2>
+                <FileList items={files} empty="No documents yet" />
               </div>
             </>
           )}
@@ -127,6 +246,7 @@ export function WorkspaceRail(props: {
                 void runGit(() => window.api.gitDocs.commit(message));
               }}
             >
+              <h2 className="rail-section-title">Source Control</h2>
               <input
                 data-testid="git-message"
                 value={message}
@@ -163,22 +283,27 @@ export function WorkspaceRail(props: {
               >
                 Add remote
               </button>
-              {gitError != null && <p data-testid="git-error">{gitError}</p>}
+              {gitError != null && (
+                <p className="rail-error" data-testid="git-error">
+                  {gitError}
+                </p>
+              )}
             </form>
           )}
           {panel === "rejected" && (
-            <ul className="rail-rejected-list">
-              {rejected.map((sourceRel) => (
-                <li
-                  key={sourceRel}
-                  onContextMenu={(event) => onRejectedContext(event, sourceRel)}
-                >
-                  {sourceRel}
-                </li>
-              ))}
-            </ul>
+            <FileList
+              items={rejected}
+              empty="No rejected files"
+              onContextMenu={onRejectedContext}
+            />
           )}
-          {panel === "logs" && <pre className="rail-logs">{logs}</pre>}
+          {panel === "logs" && (
+            logs.trim().length > 0 ? (
+              <pre className="rail-logs">{logs}</pre>
+            ) : (
+              <p className="rail-empty">No server logs yet</p>
+            )
+          )}
         </div>
       )}
       {menu != null && (

@@ -21,27 +21,19 @@ describe("readShared", () => {
     expect(() => readShared(root)).toThrow(/SETTINGS_INVALID/);
   });
 
-  it("allows missing startCommand and origin as empty strings", () => {
+  it("allows missing startCommand, origin, and empty githubUrl", () => {
     const root = mkdtempSync(join(tmpdir(), "omn-cfg-"));
     writeConfig(root, "settings.json", {
-      frontend: { githubUrl: "https://github.com/org/the-app.git" },
+      frontend: { githubUrl: "" },
     });
     expect(readShared(root)).toEqual({
       frontend: {
-        githubUrl: "https://github.com/org/the-app.git",
+        githubUrl: "",
         startCommand: "",
         origin: "",
         ignore: [],
       },
     });
-  });
-
-  it("throws SETTINGS_INVALID when required frontend fields are empty", () => {
-    const root = mkdtempSync(join(tmpdir(), "omn-cfg-"));
-    writeConfig(root, "settings.json", {
-      frontend: { githubUrl: "", startCommand: "npm run dev", origin: "http://localhost:5173" },
-    });
-    expect(() => readShared(root)).toThrow(/SETTINGS_INVALID/);
   });
 
   it("throws SETTINGS_INVALID for malformed JSON", () => {

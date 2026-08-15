@@ -127,11 +127,10 @@ export async function startServer(page: Page): Promise<void> {
   await page.getByTestId("title-server").click();
 }
 
-function parseMissingDialog(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && line !== "Accept" && line !== "Reject");
+function parseMissingDialog(page: Page): Promise<string[]> {
+  return page.getByTestId("missing-main").allTextContents().then((names) =>
+    names.map((line) => line.trim()).filter((line) => line.length > 0)
+  );
 }
 
 export async function waitForMissingMains(page: Page, expected?: string[]): Promise<string[]> {
@@ -139,14 +138,14 @@ export async function waitForMissingMains(page: Page, expected?: string[]): Prom
   await expect(dialog).toBeVisible();
   if (expected) {
     await expect
-      .poll(async () => parseMissingDialog((await dialog.innerText()).trim()).sort().join("\n"))
+      .poll(async () => (await parseMissingDialog(page)).slice().sort().join("\n"))
       .toEqual([...expected].sort().join("\n"));
     return [...expected];
   }
   let last = "";
   let stable = 0;
   for (let i = 0; i < 40; i++) {
-    const current = parseMissingDialog((await dialog.innerText()).trim()).sort().join("\n");
+    const current = (await parseMissingDialog(page)).slice().sort().join("\n");
     if (current === last && current.length > 0) stable += 1;
     else {
       last = current;

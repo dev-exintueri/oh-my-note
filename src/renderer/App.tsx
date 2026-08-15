@@ -731,14 +731,16 @@ export function App() {
       />
       )}
       <div className="body">
-        <WorkspaceRail
-          panel={railPanel}
-          onPanelChange={setRailPanel}
-          onOpenFrontend={(path) => {
-            backToWorkbench();
-            void setActivePath(path);
-          }}
-        />
+        {hasWorkspace ? (
+          <WorkspaceRail
+            panel={railPanel}
+            onPanelChange={setRailPanel}
+            onOpenFrontend={(path) => {
+              backToWorkbench();
+              void setActivePath(path);
+            }}
+          />
+        ) : null}
         {mode !== "workbench" ? (
           <SettingsView
             mode={mode}
@@ -757,6 +759,7 @@ export function App() {
             <BrowserPane
               path={active.path}
               error={pageErrorById[active.id] ?? null}
+              overlayOpen={missing != null || externalRel != null || guideOpen}
               onPathChange={(path) => {
                 void setActivePath(path);
               }}
@@ -798,41 +801,68 @@ export function App() {
         onClose={closeGuide}
         onPick={onPickGuideItem}
       />
-      <div data-testid="dialog-missing-mains" hidden={missing == null}>
-        {missing?.map((src) => (
-          <div key={src}>{src}</div>
-        ))}
-        <button type="button" data-testid="dialog-accept" onClick={() => void respondMains(true)}>
-          Accept
-        </button>
-        <button type="button" data-testid="dialog-reject" onClick={() => void respondMains(false)}>
-          Reject
-        </button>
+      <div
+        className="dialog-overlay"
+        data-testid="dialog-missing-mains"
+        hidden={missing == null}
+        role="presentation"
+      >
+        <div className="dialog" role="dialog" aria-labelledby="missing-mains-title">
+          <h2 id="missing-mains-title">Create documentation?</h2>
+          <p className="dialog-copy">These frontend files do not have matching docs yet.</p>
+          <ul className="dialog-list">
+            {missing?.map((src) => (
+              <li key={src} data-testid="missing-main">
+                {src}
+              </li>
+            ))}
+          </ul>
+          <div className="dialog-actions">
+            <button type="button" data-testid="dialog-reject" onClick={() => void respondMains(false)}>
+              Reject
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="dialog-accept"
+              onClick={() => void respondMains(true)}
+            >
+              Accept
+            </button>
+          </div>
+        </div>
       </div>
-      <div data-testid="dialog-external" hidden={externalRel == null}>
-        <p>External change detected for {externalRel}</p>
-        <button
-          type="button"
-          data-testid="dialog-external-import"
-          onClick={() => {
-            if (!externalRel) return;
-            const rel = externalRel;
-            setExternalRel(null);
-            setReloadTokens((current) => ({
-              ...current,
-              [rel]: (current[rel] ?? 0) + 1,
-            }));
-          }}
-        >
-          가져오기
-        </button>
-        <button
-          type="button"
-          data-testid="dialog-external-keep"
-          onClick={() => setExternalRel(null)}
-        >
-          유지
-        </button>
+      <div
+        className="dialog-overlay"
+        data-testid="dialog-external"
+        hidden={externalRel == null}
+        role="presentation"
+      >
+        <div className="dialog" role="dialog" aria-labelledby="external-change-title">
+          <h2 id="external-change-title">File changed on disk</h2>
+          <p className="dialog-copy">{externalRel} was modified outside the editor.</p>
+          <div className="dialog-actions">
+            <button type="button" data-testid="dialog-external-keep" onClick={() => setExternalRel(null)}>
+              Keep mine
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="dialog-external-import"
+              onClick={() => {
+                if (!externalRel) return;
+                const rel = externalRel;
+                setExternalRel(null);
+                setReloadTokens((current) => ({
+                  ...current,
+                  [rel]: (current[rel] ?? 0) + 1,
+                }));
+              }}
+            >
+              Reload
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -58,7 +58,7 @@ export function parseSharedSettings(raw: unknown): SharedSettings {
   const root = asRecord(raw);
   const frontend = root ? asRecord(root.frontend) : null;
   if (!frontend) invalid();
-  if (!isNonEmptyString(frontend.githubUrl)) invalid();
+  if (typeof frontend.githubUrl !== "string") invalid();
   const ignore = Array.isArray(frontend.ignore)
     ? frontend.ignore.filter((item): item is string => typeof item === "string")
     : [];

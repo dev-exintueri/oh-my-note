@@ -40,7 +40,9 @@ export function SettingsView(props: {
       )}
       {props.mode === "welcome" ? (
         <div className="settings-welcome">
-          <button type="button" data-testid="welcome-new" onClick={props.onWelcomeNew}>
+          <h1>my-app-note</h1>
+          <p className="settings-lead">Create a docs workspace or open an existing folder.</p>
+          <button type="button" className="btn-primary" data-testid="welcome-new" onClick={props.onWelcomeNew}>
             New Workspace
           </button>
           <button type="button" data-testid="welcome-open" onClick={props.onWelcomeOpen}>
@@ -55,6 +57,12 @@ export function SettingsView(props: {
             if (props.mode === "create") props.onCreate();
           }}
         >
+          <h1>{props.mode === "create" ? "New workspace" : "Settings"}</h1>
+          <p className="settings-lead">
+            {props.mode === "create"
+              ? "Link a frontend clone. Start command and origin are optional for file mode."
+              : "Changes save when you leave a field."}
+          </p>
           <label>
             GitHub URL
             <input
@@ -131,7 +139,7 @@ export function SettingsView(props: {
             </select>
           </label>
           {props.mode === "create" ? (
-            <button type="submit" data-testid="wizard-submit">
+            <button type="submit" className="btn-primary" data-testid="wizard-submit">
               Create
             </button>
           ) : (
