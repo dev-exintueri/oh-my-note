@@ -7,8 +7,11 @@ export function settingsMode(input: {
   pendingRoot: string | null;
   settingsOpen: boolean;
 }): SettingsMode {
+  if (input.pendingRoot) {
+    return "create";
+  }
   if (!input.hasWorkspace) {
-    return input.pendingRoot ? "create" : "welcome";
+    return "welcome";
   }
   return input.settingsOpen ? "edit" : "workbench";
 }

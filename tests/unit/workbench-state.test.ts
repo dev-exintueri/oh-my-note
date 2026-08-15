@@ -8,6 +8,10 @@ describe("settingsMode", () => {
     expect(settingsMode({ hasWorkspace: true, pendingRoot: null, settingsOpen: true })).toBe("edit");
     expect(settingsMode({ hasWorkspace: true, pendingRoot: null, settingsOpen: false })).toBe("workbench");
   });
+
+  it("prefers create when pendingRoot is set with an open workspace", () => {
+    expect(settingsMode({ hasWorkspace: true, pendingRoot: "/tmp/docs", settingsOpen: false })).toBe("create");
+  });
 });
 
 describe("startEnabled", () => {
