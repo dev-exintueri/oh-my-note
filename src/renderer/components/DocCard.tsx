@@ -11,10 +11,12 @@ export function DocCard(props: {
   relPath?: string;
   sourceRel?: string;
   files?: string[];
+  backlinks?: string[];
   reloadToken?: number;
   discardPendingWritesRef?: MutableRefObject<boolean>;
   onDirtyChange?: (dirty: boolean) => void;
   onWikiClick?: (target: string, broken: boolean) => void;
+  onBacklink?: (rel: string) => void;
 }) {
   const [mode, setMode] = useState<MdEditorMode>("source");
   const [value, setValue] = useState("");
@@ -105,14 +107,35 @@ export function DocCard(props: {
         files={files}
         onChange={(next) => {
           setValue(next);
-          if (props.relPath && typeof window.api?.docs?.write === "function") {
+          const relPath = props.relPath;
+          if (!relPath) return;
+          const toApply =
+            props.sourceRel != null ? ensureSourceFrontmatter(next, props.sourceRel) : next;
+          if (typeof window.api?.docs?.write === "function") {
             debouncedWrite.schedule(next);
+          }
+          if (typeof window.api?.docs?.apply === "function") {
+            void window.api.docs.apply(relPath, toApply);
           }
         }}
         onWikiClick={(target, broken) => {
           props.onWikiClick?.(target, broken);
         }}
       />
+      <ul className="doc-backlinks" data-testid="doc-backlinks">
+        {(props.backlinks ?? []).map((rel) => (
+          <li key={rel}>
+            <button
+              type="button"
+              data-testid="doc-backlink"
+              data-rel={rel}
+              onClick={() => props.onBacklink?.(rel)}
+            >
+              {rel}
+            </button>
+          </li>
+        ))}
+      </ul>
     </article>
   );
 }

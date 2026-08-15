@@ -381,6 +381,24 @@ select:focus {
   margin-bottom: 8px;
 }
 
+.doc-backlinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-backlinks button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  cursor: pointer;
+  font-size: 12px;
+}
+
 .md-editor {
   display: flex;
   gap: 8px;

@@ -18,6 +18,8 @@ declare global {
           frontendPath: string;
           root?: string;
           ignore?: string[];
+          createExt?: string[];
+          rejectExt?: string[];
         }) => Promise<unknown>;
         open: () => Promise<unknown>;
         state: () => Promise<unknown>;
@@ -63,7 +65,7 @@ declare global {
         apply: (relPath: string, content: string) => Promise<{ pageId: string | null; cards: DocCard[] }>;
         create: (relPath: string, content: string) => Promise<unknown>;
         open: (pageId: string, relPath: string) => Promise<unknown>;
-        tree: () => Promise<unknown>;
+        tree: () => Promise<{ relPath: string; source: string | null }[]>;
         search: (query: string) => Promise<{ relPath: string; line: number; snippet: string }[]>;
       };
       recents: {

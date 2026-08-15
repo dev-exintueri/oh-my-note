@@ -5,6 +5,8 @@ export type SettingsValues = {
   startCommand: string;
   origin: string;
   ignoreText: string;
+  createExtText: string;
+  rejectExtText: string;
   frontendPath: string;
   githubToken: string;
   theme: "dark" | "light" | "system";
@@ -96,6 +98,24 @@ export function SettingsView(props: {
               data-testid="settings-ignore"
               value={props.values.ignoreText}
               onChange={(event) => props.onChange({ ignoreText: event.target.value })}
+              onBlur={props.onBlurSave}
+            />
+          </label>
+          <label>
+            Create extensions
+            <textarea
+              data-testid="settings-create-ext"
+              value={props.values.createExtText}
+              onChange={(event) => props.onChange({ createExtText: event.target.value })}
+              onBlur={props.onBlurSave}
+            />
+          </label>
+          <label>
+            Reject extensions
+            <textarea
+              data-testid="settings-reject-ext"
+              value={props.values.rejectExtText}
+              onChange={(event) => props.onChange({ rejectExtText: event.target.value })}
               onBlur={props.onBlurSave}
             />
           </label>

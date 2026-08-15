@@ -94,7 +94,7 @@ contextBridge.exposeInMainWorld("api", {
     apply: (relPath: string, content: string) => invoke("docs:apply", relPath, content),
     create: (relPath: string, content: string) => invoke("docs:create", relPath, content),
     open: (pageId: string, relPath: string) => invoke("docs:open", pageId, relPath),
-    tree: () => invoke("docs:tree"),
+    tree: () => invoke("docs:tree") as Promise<{ relPath: string; source: string | null }[]>,
     search: (query: string) => invoke("docs:search", query),
   },
   recents: {

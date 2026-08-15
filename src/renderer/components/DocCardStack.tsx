@@ -19,6 +19,8 @@ export function DocCardStack(props: {
   onActiveChange?: (id: string | null) => void;
   onDirtyChange?: (relPath: string, dirty: boolean) => void;
   onWikiClick?: (target: string, broken: boolean) => void;
+  onBacklink?: (rel: string) => void;
+  onDocsNavigate?: (rel: string) => void;
   scrollToRel?: string | null;
   onScrolled?: () => void;
 }) {
@@ -77,10 +79,12 @@ export function DocCardStack(props: {
             relPath={card.relPath}
             sourceRel={sourceRelOf(card)}
             files={files}
+            backlinks={card.backlinks}
             reloadToken={props.reloadTokens?.[card.relPath] ?? 0}
             discardPendingWritesRef={props.discardPendingWritesRef}
             onDirtyChange={(dirty) => props.onDirtyChange?.(card.relPath, dirty)}
             onWikiClick={props.onWikiClick}
+            onBacklink={(rel) => (props.onBacklink ?? props.onDocsNavigate)?.(rel)}
           />
         </div>
       ))}

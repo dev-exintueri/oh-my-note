@@ -61,7 +61,12 @@ export function BrowserPane(props: {
           {props.error}
         </p>
       ) : null}
-      <div ref={hostRef} className="browser-placeholder" data-testid="browser-placeholder" />
+      <div
+        ref={hostRef}
+        className="browser-placeholder"
+        data-testid="browser-host"
+        data-hidden={props.overlayOpen ? "true" : undefined}
+      />
     </section>
   );
 }

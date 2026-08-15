@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPathForBrokenWiki, resolveWikiTarget } from "../shared/wiki";
+import { wikiTargetRel } from "../shared/wiki";
 import { isActivePageEvent } from "../shared/page-events";
 import { absMatchesRel } from "../shared/path-match";
 import type { DocCard as DocCardModel } from "../shared/types";
 import { armDiscardPendingWrites } from "./lib/debounced-doc-write";
-import { formatIgnore, parseIgnoreText } from "../shared/settings-form";
+import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT } from "../shared/ext-rules";
+import { formatIgnore, parseExtText, parseIgnoreText } from "../shared/settings-form";
 import { isThemePref, resolveTheme, type ThemePref } from "../shared/theme";
 import type { LocalSettings, SharedSettings } from "../shared/types";
 import { emptyRecents, parseRecents } from "../shared/recents";
@@ -45,10 +46,34 @@ const emptySettings: SettingsValues = {
   startCommand: "",
   origin: "",
   ignoreText: "",
+  createExtText: formatIgnore(DEFAULT_CREATE_EXT),
+  rejectExtText: formatIgnore(DEFAULT_REJECT_EXT),
   frontendPath: "",
   githubToken: "",
   theme: "dark",
 };
+
+type DocTreeEntry = { relPath: string; source: string | null };
+
+function parseDocTree(raw: unknown): DocTreeEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DocTreeEntry[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.relPath !== "string") continue;
+    out.push({
+      relPath: rec.relPath,
+      source: typeof rec.source === "string" ? rec.source : null,
+    });
+  }
+  return out;
+}
+
+function sourceRelOfCard(card: DocCardModel): string | null {
+  const main = card.reasons.find((reason) => reason.type === "main");
+  return main?.type === "main" ? main.sourceRel : null;
+}
 
 function systemPrefersDark(): boolean {
   return (
@@ -71,6 +96,8 @@ function valuesFromSettings(
     startCommand: shared?.frontend.startCommand ?? "",
     origin: shared?.frontend.origin ?? "",
     ignoreText: formatIgnore(shared?.frontend.ignore ?? []),
+    createExtText: formatIgnore(shared?.frontend.createExt ?? DEFAULT_CREATE_EXT),
+    rejectExtText: formatIgnore(shared?.frontend.rejectExt ?? DEFAULT_REJECT_EXT),
     frontendPath: local?.frontendPath ?? "",
     githubToken: local?.githubToken ?? "",
     theme,
@@ -114,6 +141,7 @@ export function App() {
   const pendingRootRef = useRef(pendingRoot);
   const hasWorkspaceRef = useRef(hasWorkspace);
   const settingsOpenRef = useRef(settingsOpen);
+  const docTreeRef = useRef<DocTreeEntry[]>([]);
   const active = pages.find((page) => page.id === activeId) ?? pages[0];
   const mode = settingsMode({ hasWorkspace, pendingRoot, settingsOpen });
 
@@ -213,6 +241,8 @@ export function App() {
       frontendPath: values.frontendPath,
       root: pendingRootRef.current ?? undefined,
       ignore: parseIgnoreText(values.ignoreText),
+      createExt: parseExtText(values.createExtText),
+      rejectExt: parseExtText(values.rejectExtText),
     });
     const rec = asRecord(result);
     if (rec?.ok === true && values.githubToken) {
@@ -236,6 +266,8 @@ export function App() {
         startCommand: values.startCommand,
         origin: values.origin,
         ignore: parseIgnoreText(values.ignoreText),
+        createExt: parseExtText(values.createExtText),
+        rejectExt: parseExtText(values.rejectExtText),
       },
       local: {
         frontendPath: values.frontendPath,
@@ -303,19 +335,31 @@ export function App() {
     }
   }
 
-  async function openUserDoc(relPath: string): Promise<void> {
-    const pageId = activeIdRef.current;
-    if (typeof window.api?.docs?.open === "function") {
-      const result = await window.api.docs.open(pageId, relPath);
-      const rec = asRecord(result);
-      if (rec && Array.isArray(rec.cards) && isActivePageEvent(pageId, activeIdRef.current)) {
-        applyServerCards(pageId, rec.cards as DocCardModel[]);
-      }
+  function navigateDoc(relPath: string, source: string | null): void {
+    if (source) {
+      void setActivePath("/" + source.replace(/^\//, ""));
+      return;
     }
-    setScrollToRel(relPath);
-    if (typeof window.api?.recents?.add === "function") {
-      void window.api.recents.add("doc", relPath);
+    if (cardsRef.current.some((card) => card.relPath === relPath)) {
+      setScrollToRel(relPath);
     }
+  }
+
+  async function resolveAndNavigateDoc(relPath: string, sourceHint?: string | null): Promise<void> {
+    let source = sourceHint ?? null;
+    if (source == null) {
+      const card = cardsRef.current.find((item) => item.relPath === relPath);
+      source = card ? sourceRelOfCard(card) : null;
+    }
+    if (source == null) {
+      source = docTreeRef.current.find((entry) => entry.relPath === relPath)?.source ?? null;
+    }
+    if (source == null && typeof window.api?.docs?.tree === "function") {
+      const tree = parseDocTree(await window.api.docs.tree().catch(() => []));
+      docTreeRef.current = tree;
+      source = tree.find((entry) => entry.relPath === relPath)?.source ?? null;
+    }
+    navigateDoc(relPath, source);
   }
 
   function backToWorkbench(): void {
@@ -389,7 +433,7 @@ export function App() {
       return;
     }
     if (item.run.type === "doc") {
-      void openUserDoc(item.run.relPath);
+      void resolveAndNavigateDoc(item.run.relPath);
       backToWorkbench();
       return;
     }
@@ -411,9 +455,12 @@ export function App() {
     const delay = guideQuery.trim().length > 0 ? 200 : 0;
     const timer = window.setTimeout(() => {
       void (async () => {
-        const tree = typeof window.api?.docs?.tree === "function"
-          ? await window.api.docs.tree().catch(() => [])
-          : [];
+        const tree = parseDocTree(
+          typeof window.api?.docs?.tree === "function"
+            ? await window.api.docs.tree().catch(() => [])
+            : []
+        );
+        docTreeRef.current = tree;
         const sourcesRaw = typeof window.api?.frontend?.tree === "function"
           ? await window.api.frontend.tree().catch(() => [])
           : [];
@@ -427,7 +474,7 @@ export function App() {
         setGuideItems(
           rankGuideItems({
             query: guideQuery,
-            files: Array.isArray(tree) ? tree.filter((item): item is string => typeof item === "string") : [],
+            files: tree.map((entry) => entry.relPath),
             sources: Array.isArray(sourcesRaw)
               ? sourcesRaw.filter((item): item is string => typeof item === "string")
               : [],
@@ -583,23 +630,12 @@ export function App() {
     applyServerCards(rec.pageId, rec.cards as DocCardModel[]);
   }
 
-  async function onWikiClick(target: string, _broken: boolean): Promise<void> {
-    let files = cardsRef.current.map((card) => card.relPath);
-    if (typeof window.api?.docs?.tree === "function") {
-      const tree = await window.api.docs.tree();
-      if (Array.isArray(tree)) files = tree as string[];
+  function onWikiClick(target: string, _broken: boolean): void {
+    const files = cardsRef.current.map((card) => card.relPath);
+    const relPath = wikiTargetRel(target, files);
+    if (relPath && cardsRef.current.some((card) => card.relPath === relPath)) {
+      setScrollToRel(relPath);
     }
-    const resolved = resolveWikiTarget(target, files);
-    let relPath: string;
-    if (resolved.kind === "broken") {
-      relPath = createPathForBrokenWiki(target);
-      if (typeof window.api?.docs?.create === "function") {
-        await window.api.docs.create(relPath, `# ${target}\n`);
-      }
-    } else {
-      relPath = resolved.relPath;
-    }
-    await openUserDoc(relPath);
   }
 
   function onWorkspaceReplaced(root?: string): void {
@@ -692,6 +728,10 @@ export function App() {
               backToWorkbench();
               void setActivePath(path);
             }}
+            onOpenDoc={(rel, source) => {
+              backToWorkbench();
+              navigateDoc(rel, source);
+            }}
           />
         ) : null}
         {mode !== "workbench" ? (
@@ -724,7 +764,13 @@ export function App() {
               onActiveChange={onActiveChange}
               onDirtyChange={onDirtyChange}
               onWikiClick={(target, broken) => {
-                void onWikiClick(target, broken);
+                onWikiClick(target, broken);
+              }}
+              onBacklink={(rel) => {
+                void resolveAndNavigateDoc(rel);
+              }}
+              onDocsNavigate={(rel) => {
+                void resolveAndNavigateDoc(rel);
               }}
               scrollToRel={scrollToRel}
               onScrolled={() => setScrollToRel(null)}

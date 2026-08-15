@@ -1,3 +1,5 @@
+import { parseExtList } from "./ext-rules";
+
 export function parseIgnoreText(text: string): string[] {
   return text
     .split("\n")
@@ -7,4 +9,8 @@ export function parseIgnoreText(text: string): string[] {
 
 export function formatIgnore(ignore: string[]): string {
   return ignore.join("\n");
+}
+
+export function parseExtText(text: string): string[] {
+  return parseExtList(parseIgnoreText(text)) ?? [];
 }

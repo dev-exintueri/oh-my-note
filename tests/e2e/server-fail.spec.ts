@@ -23,7 +23,7 @@ test("scenario 9: a failed server start shows logs and leaves the browser empty"
     await expect(page.locator(".rail-logs")).toContainText(/exited with code 1|START_FAILED|exit/i);
     await expect(page.getByTestId("doc-card")).toHaveCount(0);
     await expect(page.getByTestId("dialog-missing-mains")).toBeHidden();
-    await expect(page.getByTestId("browser-placeholder")).toBeVisible();
+    await expect(page.getByTestId("browser-host")).toBeVisible();
 
     const guestUrl = await app.evaluate(async ({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];

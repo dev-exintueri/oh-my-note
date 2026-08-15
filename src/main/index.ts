@@ -628,7 +628,12 @@ function registerIpc(): void {
     sendPageState(pageId, loaded, cards);
     return { pageId, cards };
   });
-  ipcMain.handle("docs:tree", async () => listVaultMarkdown(requireRoot()));
+  ipcMain.handle("docs:tree", async () =>
+    listVaultMarkdown(requireRoot()).map((relPath) => ({
+      relPath,
+      source: graph.docs[relPath]?.source ?? null,
+    }))
+  );
   ipcMain.handle("frontend:tree", async () => {
     if (!local?.frontendPath) return [];
     try {

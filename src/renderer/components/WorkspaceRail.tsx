@@ -2,6 +2,23 @@ import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 
 export type RailPanel = "files" | "git" | "rejected" | "logs";
 
+type DocTreeEntry = { relPath: string; source: string | null };
+
+function parseDocTree(raw: unknown): DocTreeEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DocTreeEntry[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.relPath !== "string") continue;
+    out.push({
+      relPath: rec.relPath,
+      source: typeof rec.source === "string" ? rec.source : null,
+    });
+  }
+  return out;
+}
+
 function RailIcon(props: { name: RailPanel }): JSX.Element {
   const common = {
     width: 20,
@@ -103,9 +120,10 @@ export function WorkspaceRail(props: {
   panel: RailPanel | null;
   onPanelChange: (panel: RailPanel | null) => void;
   onOpenFrontend?: (relPath: string) => void;
+  onOpenDoc?: (relPath: string, source: string | null) => void;
 }) {
   const panel = props.panel;
-  const [files, setFiles] = useState<string[]>([]);
+  const [files, setFiles] = useState<DocTreeEntry[]>([]);
   const [frontendFiles, setFrontendFiles] = useState<string[]>([]);
   const [rejected, setRejected] = useState<string[]>([]);
   const [logs, setLogs] = useState("");
@@ -123,7 +141,7 @@ export function WorkspaceRail(props: {
   async function refreshFiles(): Promise<void> {
     if (typeof window.api?.docs?.tree === "function") {
       const tree = await window.api.docs.tree();
-      if (Array.isArray(tree)) setFiles(tree as string[]);
+      setFiles(parseDocTree(tree));
     }
     if (typeof window.api?.frontend?.tree === "function") {
       const tree = await window.api.frontend.tree();
@@ -234,7 +252,15 @@ export function WorkspaceRail(props: {
               </div>
               <div data-testid="docs-tree">
                 <h2 className="rail-section-title">Docs</h2>
-                <FileList items={files} empty="No documents yet" />
+                <FileList
+                  items={files.map((entry) => entry.relPath)}
+                  empty="No documents yet"
+                  buttonTestId="docs-file"
+                  onOpen={(rel) => {
+                    const source = files.find((entry) => entry.relPath === rel)?.source ?? null;
+                    props.onOpenDoc?.(rel, source);
+                  }}
+                />
               </div>
             </>
           )}

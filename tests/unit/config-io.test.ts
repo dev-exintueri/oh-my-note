@@ -118,6 +118,24 @@ describe("mergeSharedSettingsPatch", () => {
     });
   });
 
+  it("persists createExt and rejectExt from a patch", () => {
+    expect(
+      mergeSharedSettingsPatch(current, {
+        createExt: [".md"],
+        rejectExt: [".png"],
+      })
+    ).toEqual({
+      frontend: {
+        githubUrl: "https://github.com/org/the-app.git",
+        startCommand: "npm run dev",
+        origin: "http://localhost:5173",
+        ignore: ["dist/**"],
+        createExt: [".md"],
+        rejectExt: [".png"],
+      },
+    });
+  });
+
   it("keeps current ignore when the patch omits it", () => {
     expect(
       mergeSharedSettingsPatch(current, {
