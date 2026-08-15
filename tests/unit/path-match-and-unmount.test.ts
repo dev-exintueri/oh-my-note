@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDebouncedWrite, runUnmountWrite } from "../../src/renderer/lib/debounced-doc-write";
+import {
+  armDiscardPendingWrites,
+  createDebouncedWrite,
+  runUnmountWrite,
+} from "../../src/renderer/lib/debounced-doc-write";
 import { absMatchesRel } from "../../src/shared/path-match";
 
 describe("absMatchesRel", () => {
@@ -52,5 +56,40 @@ describe("runUnmountWrite", () => {
     debounced.schedule("keep me");
     runUnmountWrite(debounced, false);
     expect(writes).toEqual(["keep me"]);
+  });
+});
+
+describe("armDiscardPendingWrites", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stays armed through replace unmounts then clears so later unmounts flush", () => {
+    vi.useFakeTimers();
+    const flag = { current: false };
+    const writes: string[] = [];
+    const duringReplace = createDebouncedWrite({
+      delayMs: 400,
+      write: (content) => writes.push(content),
+    });
+    const afterReplace = createDebouncedWrite({
+      delayMs: 400,
+      write: (content) => writes.push(content),
+    });
+
+    duringReplace.schedule("old vault dirty");
+    armDiscardPendingWrites(flag);
+    expect(flag.current).toBe(true);
+    // Simulate DocCard unmount from setCards([]) during replace.
+    runUnmountWrite(duringReplace, flag.current);
+    expect(writes).toEqual([]);
+
+    // First open / already-empty stack: clear must not wait on cards.length.
+    vi.advanceTimersByTime(0);
+    expect(flag.current).toBe(false);
+
+    afterReplace.schedule("new vault edit");
+    runUnmountWrite(afterReplace, flag.current);
+    expect(writes).toEqual(["new vault edit"]);
   });
 });

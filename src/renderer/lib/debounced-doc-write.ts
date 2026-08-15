@@ -54,3 +54,19 @@ export function runUnmountWrite(debounced: DebouncedWrite, discardPending: boole
   if (discardPending) debounced.cancel();
   else debounced.flush();
 }
+
+/**
+ * Arm skip-flush for workspace replace, then clear after the current unmounts
+ * have run (macrotask). Do not rely on cards.length — empty stack is a no-op.
+ */
+export function armDiscardPendingWrites(
+  flag: { current: boolean },
+  scheduleClear: (cb: () => void) => void = (cb) => {
+    setTimeout(cb, 0);
+  }
+): void {
+  flag.current = true;
+  scheduleClear(() => {
+    flag.current = false;
+  });
+}

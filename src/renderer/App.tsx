@@ -10,6 +10,7 @@ import {
   userOpenedForPage,
 } from "../shared/page-user-opened";
 import type { DocCard as DocCardModel } from "../shared/types";
+import { armDiscardPendingWrites } from "./lib/debounced-doc-write";
 import { BrowserPane } from "./components/BrowserPane";
 import { DocCardStack } from "./components/DocCardStack";
 import { OpenDocTabs } from "./components/OpenDocTabs";
@@ -63,12 +64,6 @@ export function App() {
   dirtyRef.current = dirtyByRel;
   userOpenedByPageRef.current = userOpenedByPage;
   externalRelRef.current = externalRel;
-
-  useEffect(() => {
-    if (cards.length === 0 && discardPendingWritesRef.current) {
-      discardPendingWritesRef.current = false;
-    }
-  }, [cards.length]);
 
   function selectPage(id: string): void {
     activeIdRef.current = id;
@@ -212,8 +207,8 @@ export function App() {
   }
 
   function onWorkspaceReplaced(root?: string): void {
-    // Cancel pending card flushes so they cannot write into the new vault.
-    discardPendingWritesRef.current = true;
+    // Skip flush only for unmounts from this replace; clear after they run.
+    armDiscardPendingWrites(discardPendingWritesRef);
     workspaceRootRef.current = typeof root === "string" ? root : null;
     setTitleEpoch((n) => n + 1);
     setCards([]);
