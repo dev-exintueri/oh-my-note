@@ -21,12 +21,19 @@ describe("readShared", () => {
     expect(() => readShared(root)).toThrow(/SETTINGS_INVALID/);
   });
 
-  it("throws SETTINGS_INVALID when required frontend fields are missing", () => {
+  it("allows missing startCommand and origin as empty strings", () => {
     const root = mkdtempSync(join(tmpdir(), "omn-cfg-"));
     writeConfig(root, "settings.json", {
       frontend: { githubUrl: "https://github.com/org/the-app.git" },
     });
-    expect(() => readShared(root)).toThrow(/SETTINGS_INVALID/);
+    expect(readShared(root)).toEqual({
+      frontend: {
+        githubUrl: "https://github.com/org/the-app.git",
+        startCommand: "",
+        origin: "",
+        ignore: [],
+      },
+    });
   });
 
   it("throws SETTINGS_INVALID when required frontend fields are empty", () => {
@@ -74,20 +81,20 @@ describe("mergeSharedSettingsPatch", () => {
     },
   };
 
-  it("skips empty required strings and keeps sibling fields from the patch", () => {
+  it("persists empty startCommand and origin and still skips empty githubUrl", () => {
     expect(
       mergeSharedSettingsPatch(current, {
         githubUrl: "",
-        startCommand: "npm start",
+        startCommand: "",
         origin: "",
-        ignore: ["build/**", "coverage/**"],
+        ignore: ["build/**"],
       })
     ).toEqual({
       frontend: {
         githubUrl: "https://github.com/org/the-app.git",
-        startCommand: "npm start",
-        origin: "http://localhost:5173",
-        ignore: ["build/**", "coverage/**"],
+        startCommand: "",
+        origin: "",
+        ignore: ["build/**"],
       },
     });
   });

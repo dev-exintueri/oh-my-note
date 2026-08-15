@@ -58,21 +58,15 @@ export function parseSharedSettings(raw: unknown): SharedSettings {
   const root = asRecord(raw);
   const frontend = root ? asRecord(root.frontend) : null;
   if (!frontend) invalid();
-  if (
-    !isNonEmptyString(frontend.githubUrl) ||
-    !isNonEmptyString(frontend.startCommand) ||
-    !isNonEmptyString(frontend.origin)
-  ) {
-    invalid();
-  }
+  if (!isNonEmptyString(frontend.githubUrl)) invalid();
   const ignore = Array.isArray(frontend.ignore)
     ? frontend.ignore.filter((item): item is string => typeof item === "string")
     : [];
   return {
     frontend: {
       githubUrl: frontend.githubUrl,
-      startCommand: frontend.startCommand,
-      origin: frontend.origin,
+      startCommand: typeof frontend.startCommand === "string" ? frontend.startCommand : "",
+      origin: typeof frontend.origin === "string" ? frontend.origin : "",
       ignore,
     },
   };
@@ -104,8 +98,8 @@ export function mergeSharedSettingsPatch(
   return {
     frontend: {
       githubUrl: isNonEmptyString(patch.githubUrl) ? patch.githubUrl : current.frontend.githubUrl,
-      startCommand: isNonEmptyString(patch.startCommand) ? patch.startCommand : current.frontend.startCommand,
-      origin: isNonEmptyString(patch.origin) ? patch.origin : current.frontend.origin,
+      startCommand: typeof patch.startCommand === "string" ? patch.startCommand : current.frontend.startCommand,
+      origin: typeof patch.origin === "string" ? patch.origin : current.frontend.origin,
       ignore,
     },
   };
