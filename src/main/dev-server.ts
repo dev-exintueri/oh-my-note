@@ -5,10 +5,13 @@ const ORIGIN_WAIT_MS = 30_000;
 const POLL_INTERVAL_MS = 500;
 const FETCH_TIMEOUT_MS = 500;
 
+export type DevServerExit = { code: number | null; error?: string };
+
 export class DevServer {
   private proc: ChildProcess | null = null;
   private logBuf = "";
   private logCbs: Array<(chunk: string) => void> = [];
+  private exitCbs: Array<(info: DevServerExit) => void> = [];
   private _running = false;
 
   get logs(): string {
@@ -21,6 +24,17 @@ export class DevServer {
 
   onLog(cb: (chunk: string) => void): void {
     this.logCbs.push(cb);
+  }
+
+  onExit(cb: (info: DevServerExit) => void): void {
+    this.exitCbs.push(cb);
+  }
+
+  private emitExit(info: DevServerExit): void {
+    this._running = false;
+    for (const cb of this.exitCbs) {
+      cb(info);
+    }
   }
 
   private appendLog(chunk: string): void {
@@ -54,8 +68,15 @@ export class DevServer {
 
     let settled = false;
     let exitCode: number | null = null;
+    let spawnError: string | null = null;
 
     const exitPromise = new Promise<"exit">((resolve) => {
+      proc.on("error", (err) => {
+        spawnError = err.message;
+        this.appendLog(`Process error: ${err.message}\n`);
+        this.emitExit({ code: null, error: err.message });
+        resolve("exit");
+      });
       proc.on("exit", (code) => {
         exitCode = code;
         if (code !== null && code !== 0) {
@@ -64,6 +85,7 @@ export class DevServer {
         if (!settled) {
           this._running = false;
         }
+        this.emitExit({ code });
         resolve("exit");
       });
     });
@@ -72,7 +94,7 @@ export class DevServer {
 
     try {
       while (Date.now() < deadline) {
-        if (exitCode !== null && exitCode !== 0) {
+        if (spawnError || (exitCode !== null && exitCode !== 0)) {
           settled = true;
           this._running = false;
           throw new Error("START_FAILED");
@@ -97,7 +119,7 @@ export class DevServer {
         ]);
       }
 
-      if (exitCode !== null && exitCode !== 0) {
+      if (spawnError || (exitCode !== null && exitCode !== 0)) {
         settled = true;
         this._running = false;
         throw new Error("START_FAILED");

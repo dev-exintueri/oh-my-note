@@ -19,6 +19,17 @@ export function rewriteGitHubUrlWithToken(url: string, token: string): string {
   return `https://x-access-token:${token}@github.com/${match[1]}`;
 }
 
+/** Clone may use a tokenized URL; the stored origin must stay the clean githubUrl. */
+export function cloneAndStoreUrls(
+  githubUrl: string,
+  token: string | null
+): { cloneUrl: string; originUrl: string } {
+  return {
+    cloneUrl: token !== null ? rewriteGitHubUrlWithToken(githubUrl, token) : githubUrl,
+    originUrl: githubUrl,
+  };
+}
+
 export async function verifyFrontendPath(
   frontendPath: string,
   githubUrl: string
@@ -54,9 +65,11 @@ export async function cloneFrontend(
   githubUrl: string,
   token: string | null
 ): Promise<void> {
-  const url =
-    token !== null ? rewriteGitHubUrlWithToken(githubUrl, token) : githubUrl;
-  await simpleGit().clone(url, dest);
+  const { cloneUrl, originUrl } = cloneAndStoreUrls(githubUrl, token);
+  await simpleGit().clone(cloneUrl, dest);
+  if (token !== null) {
+    await simpleGit(dest).remote(["set-url", "origin", originUrl]);
+  }
 }
 
 export async function pullFrontend(frontendPath: string): Promise<void> {

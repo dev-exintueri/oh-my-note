@@ -48,4 +48,11 @@ describe("openWorkspace", () => {
     const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
     expect(() => openWorkspace(root)).toThrow(/SETTINGS_MISSING/);
   });
+
+  it("openWorkspace throws SETTINGS_INVALID when required frontend fields are missing", () => {
+    const root = mkdtempSync(join(tmpdir(), "omn-ws-"));
+    mkdirSync(join(root, ".config"), { recursive: true });
+    writeFileSync(join(root, ".config", "settings.json"), JSON.stringify({ frontend: {} }), "utf8");
+    expect(() => openWorkspace(root)).toThrow(/SETTINGS_INVALID/);
+  });
 });

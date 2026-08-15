@@ -1,10 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 export function BrowserPane(props: {
   path: string;
   onPathChange: (path: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState(props.path);
+
+  useEffect(() => {
+    setDraft(props.path);
+  }, [props.path]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -28,13 +33,26 @@ export function BrowserPane(props: {
     };
   }, []);
 
+  function commit(): void {
+    if (draft !== props.path) props.onPathChange(draft);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commit();
+    }
+  }
+
   return (
     <section className="browser-pane">
       <input
         className="path-input"
         data-testid="path-input"
-        value={props.path}
-        onChange={(event) => props.onPathChange(event.target.value)}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={onKeyDown}
       />
       <div ref={hostRef} className="browser-placeholder" data-testid="browser-placeholder" />
     </section>

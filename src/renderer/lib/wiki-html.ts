@@ -1,10 +1,9 @@
-import MarkdownIt from "markdown-it";
-import type StateInline from "markdown-it/lib/rules_inline/state_inline.mjs";
+import MarkdownIt, { type MarkdownIt as MarkdownItInstance, type StateInline, type Token } from "markdown-it";
 import { resolveWikiTarget } from "../../shared/wiki";
 
 const WIKI_RE = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/;
 
-function wikiPlugin(md: MarkdownIt, files: string[]): void {
+function wikiPlugin(md: MarkdownItInstance, files: string[]): void {
   md.inline.ruler.before("link", "wiki_link", (state: StateInline): boolean => {
     if (state.src.charCodeAt(state.pos) !== 0x5b /* [ */) return false;
     const slice = state.src.slice(state.pos, state.posMax);
@@ -30,10 +29,10 @@ function wikiPlugin(md: MarkdownIt, files: string[]): void {
     return true;
   });
 
-  md.renderer.rules.wiki_link = (tokens, idx) => {
+  md.renderer.rules.wiki_link = (tokens: Token[], idx: number) => {
     const token = tokens[idx];
     const attrs = (token.attrs ?? [])
-      .map(([name, value]) => `${name}="${md.utils.escapeHtml(value)}"`)
+      .map(([name, value]) => `${name}="${md.utils.escapeHtml(String(value))}"`)
       .join(" ");
     return `<a ${attrs}>${md.utils.escapeHtml(token.content)}</a>`;
   };

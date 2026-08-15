@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { isEventsChannel } from "../shared/events-channel";
 
 export const API_CHANNELS = [
   "workspace:new",
@@ -88,6 +89,7 @@ contextBridge.exposeInMainWorld("api", {
     pull: () => invoke("gitFrontend:pull"),
   },
   on(channel: string, listener: (...args: unknown[]) => void): () => void {
+    if (!isEventsChannel(channel)) return () => {};
     const wrapped = (_event: unknown, ...args: unknown[]): void => listener(...args);
     ipcRenderer.on(channel, wrapped);
     return () => {

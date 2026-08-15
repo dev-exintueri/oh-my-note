@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import simpleGit from "simple-git";
 import {
+  cloneAndStoreUrls,
   cloneFrontend,
   pullFrontend,
   rewriteGitHubUrlWithToken,
@@ -101,7 +103,29 @@ describe("rewriteGitHubUrlWithToken", () => {
   });
 });
 
+describe("cloneAndStoreUrls", () => {
+  it("clones with the tokenized URL but stores the clean origin", () => {
+    const githubUrl = "https://github.com/org/the-app.git";
+    const { cloneUrl, originUrl } = cloneAndStoreUrls(githubUrl, "super-secret-pat");
+    expect(cloneUrl).toContain("super-secret-pat");
+    expect(originUrl).toBe(githubUrl);
+    expect(originUrl).not.toContain("super-secret-pat");
+  });
+});
+
 describe("cloneFrontend and pullFrontend", () => {
+  it("does not persist a token in the stored origin after clone", async () => {
+    const { bare } = makeBareWithCommit();
+    const dest = join(mkdtempSync(join(tmpdir(), "omn-gf-tok-")), "repo");
+
+    await cloneFrontend(dest, bare, "super-secret-pat");
+
+    const remotes = await simpleGit(dest).getRemotes(true);
+    const origin = remotes.find((remote) => remote.name === "origin");
+    expect(origin?.refs.fetch).toBe(bare);
+    expect(JSON.stringify(origin)).not.toContain("super-secret-pat");
+  });
+
   it("clones from a local bare remote and pulls updates", async () => {
     const { bare, work } = makeBareWithCommit();
     const dest = join(mkdtempSync(join(tmpdir(), "omn-gf-dest-")), "repo");

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 export type WizardValues = {
   githubUrl: string;
@@ -10,7 +10,7 @@ export type WizardValues = {
 export function TitleBar(props: {
   onOpen: () => void;
   onWizardSubmit: (values: WizardValues) => void;
-  onServerStart: () => void;
+  onServerStart: () => void | Promise<unknown>;
   onServerStop: () => void;
 }) {
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -19,6 +19,11 @@ export function TitleBar(props: {
   const [startCommand, setStartCommand] = useState("");
   const [origin, setOrigin] = useState("");
   const [frontendPath, setFrontendPath] = useState("");
+
+  useEffect(() => {
+    if (typeof window.api?.on !== "function") return;
+    return window.api.on("events:server-exit", () => setRunning(false));
+  }, []);
 
   function handleSubmit(event: FormEvent): void {
     event.preventDefault();
@@ -42,8 +47,8 @@ export function TitleBar(props: {
             props.onServerStop();
             setRunning(false);
           } else {
-            props.onServerStart();
             setRunning(true);
+            void Promise.resolve(props.onServerStart()).catch(() => setRunning(false));
           }
         }}
       >

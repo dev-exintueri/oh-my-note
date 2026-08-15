@@ -50,6 +50,7 @@ export function App() {
   const [dirtyByRel, setDirtyByRel] = useState<Record<string, boolean>>({});
   const [externalRel, setExternalRel] = useState<string | null>(null);
   const [titleEpoch, setTitleEpoch] = useState(0);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const activeIdRef = useRef(activeId);
   const dialogPageIdRef = useRef(dialogPageId);
   const cardsRef = useRef(cards);
@@ -90,7 +91,24 @@ export function App() {
     dialogPageIdRef.current = dialogPageId;
   }, [dialogPageId]);
 
+  function applyWorkspaceResult(result: unknown): void {
+    const rec = asRecord(result);
+    if (rec?.ok === true) {
+      setWorkspaceError(null);
+      onWorkspaceReplaced(typeof rec.root === "string" ? rec.root : undefined);
+      return;
+    }
+    if (rec?.cancelled === true) return;
+    if (typeof rec?.error === "string") setWorkspaceError(rec.error);
+  }
+
   useEffect(() => {
+    void window.api.workspace.state().then((state) => {
+      const rec = asRecord(state);
+      if (rec && typeof rec.root === "string") {
+        workspaceRootRef.current = rec.root;
+      }
+    });
     void window.api.page.add(FIRST_PAGE.id);
     const offSources = window.api.on("events:sources", (payload) => {
       const rec = asRecord(payload);
@@ -229,30 +247,17 @@ export function App() {
       <TitleBar
         key={titleEpoch}
         onOpen={() => {
-          void window.api.workspace.open().then((result) => {
-            const rec = asRecord(result);
-            if (rec?.ok === true) {
-              onWorkspaceReplaced(typeof rec.root === "string" ? rec.root : undefined);
-            }
-          });
+          void window.api.workspace.open().then(applyWorkspaceResult);
         }}
         onWizardSubmit={(payload) => {
-          void window.api.workspace.new(payload).then((result) => {
-            const rec = asRecord(result);
-            if (rec?.ok === true) {
-              onWorkspaceReplaced(typeof rec.root === "string" ? rec.root : undefined);
-            }
-          });
+          void window.api.workspace.new(payload).then(applyWorkspaceResult);
         }}
-        onServerStart={() => {
-          void window.api.server.start().catch(() => {
-            // START_FAILED / ORIGIN_TIMEOUT: logs still stream to the rail.
-          });
-        }}
+        onServerStart={() => window.api.server.start()}
         onServerStop={() => {
           void window.api.server.stop();
         }}
       />
+      {workspaceError != null && <p data-testid="workspace-error">{workspaceError}</p>}
       <PageTabs
         tabs={pages}
         activeId={active.id}

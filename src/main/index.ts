@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
 import { recomputeGroup } from "../shared/doc-group";
 import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
 import { resolveMainDocRelPath, toPosix } from "../shared/path-mirror";
@@ -67,6 +68,7 @@ watcher.on("doc-delete", (absPath) => {
   send("events:doc-delete", absPath);
 });
 server.onLog((chunk) => send("events:server-log", chunk));
+server.onExit((info) => send("events:server-exit", info));
 
 function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: LocalSettings): void {
   attachWorkspaceSession({
@@ -270,6 +272,11 @@ function fail(err: unknown): { ok: false; error: string } {
   return { ok: false, error: err instanceof Error ? err.message : String(err) };
 }
 
+function rendererEntryUrl(): string {
+  if (process.env.ELECTRON_RENDERER_URL) return process.env.ELECTRON_RENDERER_URL;
+  return pathToFileURL(join(here, "../renderer/index.html")).href;
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     title: "my-app-note",
@@ -286,6 +293,16 @@ function createWindow(): void {
   });
   mainWindow.setTitle("my-app-note");
   pages.attachWindow(mainWindow);
+
+  const entry = rendererEntryUrl();
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (isRendererEntryUrl(url, entry)) return;
+    event.preventDefault();
+    if (shouldOpenExternally(url, entry)) {
+      void shell.openExternal(url);
+    }
+  });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -308,7 +325,7 @@ function registerIpc(): void {
         },
       };
       createWorkspace(root, nextShared);
-      const frontendPath = payload.frontendPath || process.env.E2E_FRONTEND || "";
+      const frontendPath = payload.frontendPath || (isE2E() ? process.env.E2E_FRONTEND || "" : "");
       const nextLocal: LocalSettings = { ...DEFAULT_LOCAL, frontendPath };
       writeLocal(root, nextLocal);
       attachWorkspace(root, nextShared, nextLocal);
@@ -337,8 +354,13 @@ function registerIpc(): void {
 
   ipcMain.handle("server:start", async () => {
     if (!local || !shared) throw new Error("NO_WORKSPACE");
-    await server.start(local.frontendPath, shared.frontend.startCommand, shared.frontend.origin);
-    pages.loadAll();
+    try {
+      await server.start(local.frontendPath, shared.frontend.startCommand, shared.frontend.origin);
+      pages.loadAll();
+    } catch (err) {
+      send("events:server-exit", { error: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
   });
   ipcMain.handle("server:stop", async () => {
     server.stop();

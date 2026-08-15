@@ -182,4 +182,5 @@ export async function cardRelPaths(page: Page): Promise<string[]> {
 
 export async function setPagePath(page: Page, path: string): Promise<void> {
   await page.getByTestId("path-input").fill(path);
+  await page.getByTestId("path-input").press("Enter");
 }

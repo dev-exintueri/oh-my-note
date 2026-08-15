@@ -32,6 +32,8 @@ describe("DevServer", () => {
   it("rejects when the process exits non-zero", async () => {
     server = new DevServer();
     const cwd = process.cwd();
+    const exits: Array<{ code: number | null; error?: string }> = [];
+    server.onExit((info) => exits.push(info));
 
     await expect(
       server.start(cwd, 'node -e "process.exit(1)"', "http://127.0.0.1:1")
@@ -39,5 +41,19 @@ describe("DevServer", () => {
 
     expect(server.logs.length).toBeGreaterThan(0);
     expect(server.running).toBe(false);
+    expect(exits.length).toBeGreaterThan(0);
+  });
+
+  it("rejects when spawn fails and is not left running", async () => {
+    server = new DevServer();
+    const exits: Array<{ code: number | null; error?: string }> = [];
+    server.onExit((info) => exits.push(info));
+
+    await expect(
+      server.start("/no/such/cwd/omn-missing", "echo hi", "http://127.0.0.1:1")
+    ).rejects.toThrow(/START_FAILED/);
+
+    expect(server.running).toBe(false);
+    expect(exits.some((info) => info.error)).toBe(true);
   });
 });
