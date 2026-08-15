@@ -1,13 +1,14 @@
 import { WebContentsView, type BrowserWindow, type Rectangle } from "electron";
 import { attachCdpSourceIndex } from "./cdp-source-index";
 export { joinOriginPath, normalizePagePath } from "../shared/page-target";
-import { joinOriginPath, normalizePagePath } from "../shared/page-target";
+import { mergeLoadedSources, normalizePagePath, planSessionLoad } from "../shared/page-target";
 
 type Session = {
   id: string;
   path: string;
   view: WebContentsView;
   sources: string[];
+  forcedSource: string | null;
   detachCdp: (() => void) | null;
 };
 
@@ -20,7 +21,10 @@ export class PageSessionManager {
   private ignore: string[] = [];
   private window: BrowserWindow | null = null;
 
-  constructor(private onSources: (pageId: string, sources: string[]) => void) {}
+  constructor(
+    private onSources: (pageId: string, sources: string[]) => void,
+    private onError: ((pageId: string, reason: "outside-root" | "no-target" | "load-failed") => void) | null = null
+  ) {}
 
   attachWindow(win: BrowserWindow): void {
     this.window = win;
@@ -52,11 +56,12 @@ export class PageSessionManager {
       path: normalizePagePath(path),
       view,
       sources: [],
+      forcedSource: null,
       detachCdp: null,
     };
     this.sessions.set(id, session);
     this.attachCdp(session);
-    if (this.origin) this.load(session);
+    this.load(session);
     if (!this.activeId) this.activate(id);
   }
 
@@ -87,8 +92,9 @@ export class PageSessionManager {
   setPath(id: string, path: string): void {
     const session = this.sessions.get(id);
     if (!session) return;
-    session.path = normalizePagePath(path);
     session.sources = [];
+    session.forcedSource = null;
+    session.path = path;
     this.load(session);
   }
 
@@ -133,14 +139,33 @@ export class PageSessionManager {
       frontendRoot: this.frontendRoot,
       ignore: this.ignore,
       onSources: (sources) => {
-        session.sources = sources;
-        this.onSources(session.id, sources);
+        session.sources = mergeLoadedSources(session.forcedSource, sources);
+        this.onSources(session.id, session.sources);
       },
     });
   }
 
   private load(session: Session): void {
-    if (!this.origin) return;
-    void session.view.webContents.loadURL(joinOriginPath(this.origin, session.path));
+    const plan = planSessionLoad({
+      frontendRoot: this.frontendRoot,
+      path: session.path,
+      origin: this.origin,
+    });
+    session.path = plan.displayPath;
+    session.forcedSource = plan.forcedSource;
+    if (plan.error) {
+      session.sources = [];
+      this.onError?.(session.id, plan.error);
+      return;
+    }
+    if (plan.forcedSource) {
+      session.sources = mergeLoadedSources(plan.forcedSource, []);
+      this.onSources(session.id, session.sources);
+    }
+    if (!plan.loadUrl) return;
+    void session.view.webContents.loadURL(plan.loadUrl).then(
+      () => {},
+      () => this.onError?.(session.id, "load-failed")
+    );
   }
 }
