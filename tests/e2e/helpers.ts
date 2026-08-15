@@ -98,7 +98,7 @@ export async function launchApp(tmpDocs: string, extraEnv: Record<string, string
     }),
   });
   const page = await app.firstWindow();
-  await page.getByTestId("title-new").waitFor();
+  await page.getByTestId("title-settings").waitFor();
   return { app, page };
 }
 
@@ -107,7 +107,8 @@ export async function completeWizard(
   dirs: E2EDirs,
   overrides: { startCommand?: string; origin?: string } = {}
 ): Promise<void> {
-  await page.getByTestId("title-new").click();
+  await page.getByTestId("welcome-new").click();
+  await page.getByTestId("wizard-github").waitFor();
   await page.getByTestId("wizard-github").fill(GITHUB_URL);
   await page.getByTestId("wizard-start").fill(overrides.startCommand ?? dirs.startCommand);
   await page.getByTestId("wizard-origin").fill(overrides.origin ?? dirs.origin);
