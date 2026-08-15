@@ -5,7 +5,8 @@
 제품 이름: **my-app-note**  
 저장소 폴더는 당분간 `oh-my-note`여도 되고, 앱 표시 이름·윈도우 타이틀은 `my-app-note`를 쓴다. 설정 파일 이름은 앱 이름에 묶지 않는다.
 
-UI 크롬·설정 화면·통합 안내는 `2026-08-15-vscode-ui-settings-design.md`가 §6과 타이틀바 마법사를 개정한다.
+UI 크롬·설정 화면·통합 안내는 `2026-08-15-vscode-ui-settings-design.md`가 §6과 타이틀바 마법사를 개정한다.  
+파일 모드 라우팅(`file://` 우선, 서버는 보조)은 `2026-08-15-file-mode-routing-design.md`가 §4.1 필수 필드와 §8을 개정한다.
 
 ## 1. 목적
 
