@@ -47,10 +47,10 @@ describe("docsStatus", () => {
     const { work } = makeBareAndWork();
     writeFileSync(join(work, "note.md"), "draft\n");
 
-    const { porcelain } = await docsStatus(work);
-
-    expect(porcelain).toContain("note.md");
-    expect(porcelain.trim().length).toBeGreaterThan(0);
+    const status = await docsStatus(work);
+    expect(status.porcelain).toContain("note.md");
+    expect(status.branch === null || status.branch.length > 0).toBe(true);
+    expect(status.porcelain.trim().length).toBeGreaterThan(0);
   });
 });
 
