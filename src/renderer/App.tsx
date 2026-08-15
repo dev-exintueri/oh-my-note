@@ -149,6 +149,7 @@ export function App() {
   function selectPage(id: string): void {
     activeIdRef.current = id;
     setActiveId(id);
+    setPageError(null);
   }
 
   function applyServerCards(pageId: string, next: DocCardModel[]): void {
