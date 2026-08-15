@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import type { DocCard as DocCardModel } from "../../shared/types";
+import { activeCardId } from "../../shared/active-card";
 import { DocCard } from "./DocCard";
 
 function fileName(relPath: string): string {
@@ -12,20 +14,69 @@ function sourceRelOf(card: DocCardModel): string | undefined {
 
 export function DocCardStack(props: {
   cards: DocCardModel[];
+  reloadTokens?: Record<string, number>;
+  onActiveChange?: (id: string | null) => void;
+  onDirtyChange?: (relPath: string, dirty: boolean) => void;
   onWikiClick?: (target: string, broken: boolean) => void;
+  scrollToRel?: string | null;
+  onScrolled?: () => void;
 }) {
   const files = props.cards.map((card) => card.relPath);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const ratiosRef = useRef(new Map<string, number>());
+  const cardRefs = useRef(new Map<string, HTMLElement>());
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const ratios = ratiosRef.current;
+    ratios.clear();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.cardId;
+          if (!id) continue;
+          ratios.set(id, entry.intersectionRatio);
+        }
+        const next = activeCardId(
+          [...ratios.entries()].map(([id, ratio]) => ({ id, ratio }))
+        );
+        props.onActiveChange?.(next);
+      },
+      { root, threshold: [0, 0.25, 0.5, 0.75, 1] }
+    );
+    for (const el of cardRefs.current.values()) observer.observe(el);
+    return () => observer.disconnect();
+  }, [props.cards, props.onActiveChange]);
+
+  useEffect(() => {
+    if (!props.scrollToRel) return;
+    const el = cardRefs.current.get(props.scrollToRel);
+    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    props.onScrolled?.();
+  }, [props.scrollToRel, props.onScrolled]);
+
   return (
-    <section className="doc-stack">
+    <section className="doc-stack" ref={rootRef}>
       {props.cards.map((card) => (
-        <DocCard
+        <div
           key={card.relPath}
-          fileName={fileName(card.relPath)}
-          relPath={card.relPath}
-          sourceRel={sourceRelOf(card)}
-          files={files}
-          onWikiClick={props.onWikiClick}
-        />
+          data-card-id={card.relPath}
+          ref={(node) => {
+            if (node) cardRefs.current.set(card.relPath, node);
+            else cardRefs.current.delete(card.relPath);
+          }}
+        >
+          <DocCard
+            fileName={fileName(card.relPath)}
+            relPath={card.relPath}
+            sourceRel={sourceRelOf(card)}
+            files={files}
+            reloadToken={props.reloadTokens?.[card.relPath] ?? 0}
+            onDirtyChange={(dirty) => props.onDirtyChange?.(card.relPath, dirty)}
+            onWikiClick={props.onWikiClick}
+          />
+        </div>
       ))}
     </section>
   );

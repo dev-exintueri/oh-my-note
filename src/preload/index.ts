@@ -23,6 +23,7 @@ export const API_CHANNELS = [
   "gitDocs:commit",
   "gitDocs:pull",
   "gitDocs:push",
+  "gitDocs:addRemote",
   "gitFrontend:verify",
   "gitFrontend:clone",
   "gitFrontend:pull",
@@ -77,6 +78,7 @@ contextBridge.exposeInMainWorld("api", {
     commit: (message: string) => invoke("gitDocs:commit", message),
     pull: () => invoke("gitDocs:pull"),
     push: () => invoke("gitDocs:push"),
+    addRemote: (url: string) => invoke("gitDocs:addRemote", url),
   },
   gitFrontend: {
     verify: () => invoke("gitFrontend:verify"),

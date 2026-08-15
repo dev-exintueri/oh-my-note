@@ -39,6 +39,18 @@ declare global {
       mains: {
         respond: (payload: { accept: boolean; pageId?: string }) => Promise<unknown>;
       };
+      rejected: {
+        list: () => Promise<unknown>;
+        remove: (sourceRel: string) => Promise<unknown>;
+        create: (sourceRel: string) => Promise<unknown>;
+      };
+      gitDocs: {
+        status: () => Promise<unknown>;
+        commit: (message: string) => Promise<unknown>;
+        pull: () => Promise<unknown>;
+        push: () => Promise<unknown>;
+        addRemote: (url: string) => Promise<unknown>;
+      };
       on(channel: string, listener: (...args: unknown[]) => void): () => void;
     };
   }

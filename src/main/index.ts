@@ -10,13 +10,13 @@ import {
   isActivePageEvent,
   updatePendingMains
 } from "../shared/page-events";
-import { addRejected, missingMainSources } from "../shared/rejected-mains";
+import { addRejected, missingMainSources, removeRejected } from "../shared/rejected-mains";
 import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
 import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
 import { DEFAULT_LOCAL, writeLocal } from "./config-io";
 import { DevServer } from "./dev-server";
 import { WorkspaceWatcher } from "./file-watcher";
-import { docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
+import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
 import { PageSessionManager } from "./page-session";
 import { createWorkspace, openWorkspace } from "./workspace";
@@ -375,13 +375,37 @@ function registerIpc(): void {
     return { pageId, cards };
   });
   ipcMain.handle("rejected:list", async () => local?.rejectedMains ?? []);
-  ipcMain.handle("rejected:remove", async () => null);
-  ipcMain.handle("rejected:create", async () => null);
+  ipcMain.handle("rejected:remove", async (_event, sourceRel: string) => {
+    if (!local || !workspaceRoot) return [];
+    local = { ...local, rejectedMains: removeRejected(local.rejectedMains, sourceRel) };
+    writeLocal(workspaceRoot, local);
+    return local.rejectedMains;
+  });
+  ipcMain.handle("rejected:create", async (_event, sourceRel: string) => {
+    if (!local || !workspaceRoot) return { rejectedMains: [], cards: [] };
+    writeMainTemplates([sourceRel]);
+    local = { ...local, rejectedMains: removeRejected(local.rejectedMains, sourceRel) };
+    writeLocal(workspaceRoot, local);
+    const pageId = pages.getActiveId();
+    let cards: DocCard[] = [];
+    if (pageId) {
+      const loaded = pages.get(pageId)?.sources ?? [];
+      const opened = pageUserOpened.get(pageId) ?? [];
+      const mainRel = resolveMainDocRelPath(sourceRel, existingMains(workspaceRoot));
+      if (!opened.includes(mainRel)) {
+        pageUserOpened.set(pageId, [...opened, mainRel]);
+      }
+      cards = recomputeCards(pageId, loaded);
+      sendPageState(pageId, loaded, cards);
+    }
+    return { rejectedMains: local.rejectedMains, cards };
+  });
 
   ipcMain.handle("gitDocs:status", async () => docsStatus(requireRoot()));
   ipcMain.handle("gitDocs:commit", async (_event, message: string) => docsCommit(requireRoot(), message));
   ipcMain.handle("gitDocs:pull", async () => docsPull(requireRoot()));
   ipcMain.handle("gitDocs:push", async () => docsPush(requireRoot()));
+  ipcMain.handle("gitDocs:addRemote", async (_event, url: string) => docsAddRemote(requireRoot(), url));
 
   ipcMain.handle("gitFrontend:verify", async () => {
     if (!local || !shared) throw new Error("NO_WORKSPACE");

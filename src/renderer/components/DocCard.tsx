@@ -11,16 +11,22 @@ export function DocCard(props: {
   relPath?: string;
   sourceRel?: string;
   files?: string[];
+  reloadToken?: number;
+  onDirtyChange?: (dirty: boolean) => void;
   onWikiClick?: (target: string, broken: boolean) => void;
 }) {
   const [mode, setMode] = useState<MdEditorMode>("source");
   const [value, setValue] = useState("");
+  const [synced, setSynced] = useState("");
   const files = props.files ?? [];
+  const dirty = value !== synced;
 
   const relPathRef = useRef(props.relPath);
   const sourceRelRef = useRef(props.sourceRel);
+  const onDirtyChangeRef = useRef(props.onDirtyChange);
   relPathRef.current = props.relPath;
   sourceRelRef.current = props.sourceRel;
+  onDirtyChangeRef.current = props.onDirtyChange;
 
   const debouncedWrite = useRef(
     createDebouncedWrite({
@@ -33,21 +39,29 @@ export function DocCard(props: {
             ? ensureSourceFrontmatter(content, sourceRelRef.current)
             : content;
         void window.api.docs.write(relPath, toSave);
+        setSynced(content);
       },
     })
   ).current;
+
+  useEffect(() => {
+    onDirtyChangeRef.current?.(dirty);
+  }, [dirty]);
 
   useEffect(() => {
     if (!props.relPath || typeof window.api?.docs?.read !== "function") return;
     let cancelled = false;
     void window.api.docs.read(props.relPath).then((content) => {
       if (cancelled) return;
-      if (typeof content === "string") setValue(content);
+      if (typeof content === "string") {
+        setValue(content);
+        setSynced(content);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [props.relPath]);
+  }, [props.relPath, props.reloadToken]);
 
   useEffect(() => {
     return () => {

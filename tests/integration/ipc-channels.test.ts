@@ -30,6 +30,7 @@ const EXPECTED_CHANNELS = [
   "gitDocs:commit",
   "gitDocs:pull",
   "gitDocs:push",
+  "gitDocs:addRemote",
   "gitFrontend:verify",
   "gitFrontend:clone",
   "gitFrontend:pull",
