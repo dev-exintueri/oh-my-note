@@ -450,6 +450,8 @@ export function App() {
               settingsOpen,
               serverRunning,
               pendingRoot,
+              startCommand: settingsValues.startCommand,
+              origin: settingsValues.origin,
             }),
           })
         );
@@ -642,7 +644,11 @@ export function App() {
     <div className="app">
       <TitleBar
         key={titleEpoch}
-        serverEnabled={startEnabled(hasWorkspace)}
+        serverEnabled={startEnabled({
+          hasWorkspace,
+          startCommand: settingsValues.startCommand,
+          origin: settingsValues.origin,
+        })}
         running={serverRunning}
         onServerStart={() => {
           startServer();

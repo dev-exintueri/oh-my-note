@@ -16,8 +16,12 @@ export function settingsMode(input: {
   return input.settingsOpen ? "edit" : "workbench";
 }
 
-export function startEnabled(hasWorkspace: boolean): boolean {
-  return hasWorkspace;
+export function startEnabled(input: {
+  hasWorkspace: boolean;
+  startCommand: string;
+  origin: string;
+}): boolean {
+  return input.hasWorkspace && input.startCommand.length > 0 && input.origin.length > 0;
 }
 
 const GUIDE_COMMANDS: GuideCommand[] = [
@@ -53,11 +57,23 @@ export function visibleGuideCommands(input: {
   settingsOpen: boolean;
   serverRunning: boolean;
   pendingRoot?: string | null;
+  startCommand?: string;
+  origin?: string;
 }): GuideCommand[] {
   return GUIDE_COMMANDS.filter((command) => {
     if (!input.hasWorkspace && NEEDS_WORKSPACE.has(command.id)) return false;
     if (command.id === "back-to-workbench" && !input.settingsOpen && !input.pendingRoot) return false;
     if (command.id === "start-server" && input.serverRunning) return false;
+    if (
+      command.id === "start-server" &&
+      !startEnabled({
+        hasWorkspace: input.hasWorkspace,
+        startCommand: input.startCommand ?? "",
+        origin: input.origin ?? "",
+      })
+    ) {
+      return false;
+    }
     if (command.id === "stop-server" && !input.serverRunning) return false;
     return true;
   });

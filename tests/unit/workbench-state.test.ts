@@ -15,9 +15,11 @@ describe("settingsMode", () => {
 });
 
 describe("startEnabled", () => {
-  it("is false without a workspace", () => {
-    expect(startEnabled(false)).toBe(false);
-    expect(startEnabled(true)).toBe(true);
+  it("requires workspace, startCommand, and origin", () => {
+    expect(startEnabled({ hasWorkspace: false, startCommand: "npm run dev", origin: "http://localhost:1" })).toBe(false);
+    expect(startEnabled({ hasWorkspace: true, startCommand: "", origin: "http://localhost:1" })).toBe(false);
+    expect(startEnabled({ hasWorkspace: true, startCommand: "npm run dev", origin: "" })).toBe(false);
+    expect(startEnabled({ hasWorkspace: true, startCommand: "npm run dev", origin: "http://localhost:1" })).toBe(true);
   });
 });
 
@@ -43,6 +45,8 @@ describe("visibleGuideCommands", () => {
       hasWorkspace: true,
       settingsOpen: true,
       serverRunning: true,
+      startCommand: "npm run dev",
+      origin: "http://localhost:1",
     }).map((c) => c.id);
     expect(ids).toContain("stop-server");
     expect(ids).not.toContain("start-server");
@@ -55,7 +59,20 @@ describe("visibleGuideCommands", () => {
       settingsOpen: false,
       serverRunning: false,
       pendingRoot: "/tmp/docs",
+      startCommand: "npm run dev",
+      origin: "http://localhost:1",
     }).map((c) => c.id);
     expect(ids).toContain("back-to-workbench");
+  });
+
+  it("hides start-server when command or origin is empty", () => {
+    const ids = visibleGuideCommands({
+      hasWorkspace: true,
+      settingsOpen: false,
+      serverRunning: false,
+      startCommand: "",
+      origin: "",
+    }).map((c) => c.id);
+    expect(ids).not.toContain("start-server");
   });
 });
