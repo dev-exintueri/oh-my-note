@@ -1,6 +1,6 @@
 import type { Recents } from "./recents";
 
-export type GuideKind = "page" | "recent" | "file" | "text" | "command";
+export type GuideKind = "page" | "recent" | "file" | "text" | "command" | "source";
 
 export type GuideRun =
   | { type: "page"; path: string }
@@ -21,6 +21,7 @@ export type GuideCommand = { id: string; label: string };
 export type GuideInput = {
   query: string;
   files: string[];
+  sources: string[];
   textHits: { relPath: string; line: number; snippet: string }[];
   recents: Recents;
   commands: GuideCommand[];
@@ -32,7 +33,7 @@ function basename(relPath: string): string {
 }
 
 function stem(fileName: string): string {
-  return fileName.replace(/\.md$/i, "");
+  return fileName.replace(/\.(md|tsx?|jsx?)$/i, "");
 }
 
 function includes(hay: string, needle: string): boolean {
@@ -52,6 +53,10 @@ function fileScore(relPath: string, query: string): number | null {
   if (starts(base, query) || starts(name, query)) return 80;
   if (includes(relPath, query)) return 60;
   return null;
+}
+
+function normalizePagePathSafe(path: string): string {
+  return path.startsWith("/") ? path : `/${path}`;
 }
 
 export function rankGuideItems(input: GuideInput): GuideItem[] {
@@ -102,8 +107,23 @@ export function rankGuideItems(input: GuideInput): GuideItem[] {
       run: { type: "doc", relPath },
     });
   }
+  const sourceSet = new Set(input.sources.map((rel) => `/${rel.replace(/^\/+/, "")}`));
+  for (const relPath of input.sources) {
+    const score = fileScore(relPath, q);
+    if (score == null) continue;
+    const path = `/${relPath.replace(/^\/+/, "")}`;
+    items.push({
+      id: `source:${relPath}`,
+      kind: "source",
+      label: basename(relPath),
+      detail: relPath,
+      score,
+      run: { type: "page", path },
+    });
+  }
   for (const path of input.recents.pages) {
     if (!includes(path, q)) continue;
+    if (sourceSet.has(path) || sourceSet.has(normalizePagePathSafe(path))) continue;
     items.push({
       id: `page:${path}`,
       kind: "page",

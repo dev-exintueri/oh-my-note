@@ -11,6 +11,7 @@ function input(partial: Partial<GuideInput>): GuideInput {
   return {
     query: "",
     files: [],
+    sources: [],
     textHits: [],
     recents: { docs: [], pages: [] },
     commands,
@@ -69,5 +70,28 @@ describe("rankGuideItems", () => {
   it("caps at 50", () => {
     const files = Array.from({ length: 80 }, (_, i) => `n${i}.md`);
     expect(rankGuideItems(input({ query: "n", files }))).toHaveLength(50);
+  });
+
+  it("ranks frontend sources and omits them on empty query", () => {
+    expect(rankGuideItems(input({ sources: ["src/pages/Home.tsx"] })).some((item) => item.kind === "source")).toBe(
+      false
+    );
+    const items = rankGuideItems(
+      input({
+        query: "Home",
+        sources: ["src/pages/Home.tsx", "src/pages/HomePage.tsx"],
+        recents: { docs: [], pages: ["/src/pages/Home.tsx"] },
+        files: [],
+        commands: [],
+      })
+    );
+    expect(items.filter((item) => item.kind === "source")).toHaveLength(2);
+    expect(items.filter((item) => item.kind === "page")).toHaveLength(0);
+    expect(items[0]).toMatchObject({
+      kind: "source",
+      label: "Home.tsx",
+      score: 100,
+      run: { type: "page", path: "/src/pages/Home.tsx" },
+    });
   });
 });
