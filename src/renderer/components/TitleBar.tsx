@@ -1,88 +1,35 @@
-import { useEffect, useState, type FormEvent } from "react";
-
-export type WizardValues = {
-  githubUrl: string;
-  startCommand: string;
-  origin: string;
-  frontendPath: string;
-};
-
 export function TitleBar(props: {
-  onOpen: () => void;
-  onWizardSubmit: (values: WizardValues) => void;
+  serverEnabled: boolean;
+  running: boolean;
   onServerStart: () => void | Promise<unknown>;
   onServerStop: () => void;
-}) {
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [githubUrl, setGithubUrl] = useState("");
-  const [startCommand, setStartCommand] = useState("");
-  const [origin, setOrigin] = useState("");
-  const [frontendPath, setFrontendPath] = useState("");
-
-  useEffect(() => {
-    if (typeof window.api?.on !== "function") return;
-    return window.api.on("events:server-exit", () => setRunning(false));
-  }, []);
-
-  function handleSubmit(event: FormEvent): void {
-    event.preventDefault();
-    props.onWizardSubmit({ githubUrl, startCommand, origin, frontendPath });
-    setWizardOpen(false);
-  }
+  onOpenGuide: () => void;
+  onOpenSettings: () => void;
+}): JSX.Element {
+  const isMac = window.api?.platform === "darwin";
 
   return (
-    <header className="titlebar">
-      <button type="button" data-testid="title-new" onClick={() => setWizardOpen(true)}>
-        New
-      </button>
-      <button type="button" data-testid="title-open" onClick={props.onOpen}>
-        Open
-      </button>
+    <header className={isMac ? "titlebar titlebar--mac" : "titlebar"}>
       <button
         type="button"
         data-testid="title-server"
+        disabled={!props.serverEnabled}
         onClick={() => {
-          if (running) {
+          if (props.running) {
             props.onServerStop();
-            setRunning(false);
           } else {
-            setRunning(true);
-            void Promise.resolve(props.onServerStart()).catch(() => setRunning(false));
+            void Promise.resolve(props.onServerStart());
           }
         }}
       >
-        {running ? "Stop" : "Start"}
+        {props.running ? "Stop" : "Start"}
       </button>
-      <form className="wizard" hidden={!wizardOpen} onSubmit={handleSubmit}>
-        <input
-          data-testid="wizard-github"
-          value={githubUrl}
-          onChange={(event) => setGithubUrl(event.target.value)}
-          placeholder="githubUrl"
-        />
-        <input
-          data-testid="wizard-start"
-          value={startCommand}
-          onChange={(event) => setStartCommand(event.target.value)}
-          placeholder="startCommand"
-        />
-        <input
-          data-testid="wizard-origin"
-          value={origin}
-          onChange={(event) => setOrigin(event.target.value)}
-          placeholder="origin"
-        />
-        <input
-          data-testid="wizard-frontend"
-          value={frontendPath}
-          onChange={(event) => setFrontendPath(event.target.value)}
-          placeholder="frontendPath"
-        />
-        <button type="submit" data-testid="wizard-submit">
-          Create
-        </button>
-      </form>
+      <button type="button" className="title-guide" data-testid="title-guide" onClick={props.onOpenGuide}>
+        Search
+      </button>
+      <button type="button" data-testid="title-settings" aria-label="Settings" onClick={props.onOpenSettings}>
+        ⚙
+      </button>
     </header>
   );
 }

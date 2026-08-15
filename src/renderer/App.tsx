@@ -15,8 +15,10 @@ import { BrowserPane } from "./components/BrowserPane";
 import { DocCardStack } from "./components/DocCardStack";
 import { OpenDocTabs } from "./components/OpenDocTabs";
 import { PageTabs } from "./components/PageTabs";
+import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
 import { WorkspaceRail } from "./components/WorkspaceRail";
+import { startEnabled } from "../shared/workbench-state";
 
 type PageTab = { id: string; path: string };
 
@@ -24,6 +26,12 @@ const FIRST_PAGE: PageTab = { id: "page-1", path: "/" };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function folderNameFromRoot(root: string): string {
+  const trimmed = root.replace(/[/\\]+$/, "");
+  const parts = trimmed.split(/[/\\]/);
+  return parts[parts.length - 1] || root;
 }
 
 function dropRelFromAllPages(
@@ -51,6 +59,10 @@ export function App() {
   const [externalRel, setExternalRel] = useState<string | null>(null);
   const [titleEpoch, setTitleEpoch] = useState(0);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [hasWorkspace, setHasWorkspace] = useState(false);
+  const [folderName, setFolderName] = useState("no workspace");
+  const [branch, setBranch] = useState("no git");
+  const [serverRunning, setServerRunning] = useState(false);
   const activeIdRef = useRef(activeId);
   const dialogPageIdRef = useRef(dialogPageId);
   const cardsRef = useRef(cards);
@@ -107,6 +119,12 @@ export function App() {
       const rec = asRecord(state);
       if (rec && typeof rec.root === "string") {
         workspaceRootRef.current = rec.root;
+        setHasWorkspace(true);
+        setFolderName(folderNameFromRoot(rec.root));
+        void window.api.gitDocs.status().then((status) => {
+          const git = asRecord(status);
+          setBranch(typeof git?.branch === "string" && git.branch.length > 0 ? git.branch : "no git");
+        }).catch(() => setBranch("no git"));
       }
     });
     void window.api.page.add(FIRST_PAGE.id);
@@ -165,11 +183,15 @@ export function App() {
       });
       if (externalRelRef.current === match.relPath) setExternalRel(null);
     });
+    const offServerExit = window.api.on("events:server-exit", () => {
+      setServerRunning(false);
+    });
     return () => {
       offSources();
       offMissing();
       offDocChange();
       offDocDelete();
+      offServerExit();
     };
   }, []);
 
@@ -228,6 +250,19 @@ export function App() {
     // Skip flush only for unmounts from this replace; clear after they run.
     armDiscardPendingWrites(discardPendingWritesRef);
     workspaceRootRef.current = typeof root === "string" ? root : null;
+    if (typeof root === "string") {
+      setHasWorkspace(true);
+      setFolderName(folderNameFromRoot(root));
+      void window.api.gitDocs.status().then((status) => {
+        const git = asRecord(status);
+        setBranch(typeof git?.branch === "string" && git.branch.length > 0 ? git.branch : "no git");
+      }).catch(() => setBranch("no git"));
+    } else {
+      setHasWorkspace(false);
+      setFolderName("no workspace");
+      setBranch("no git");
+    }
+    setServerRunning(false);
     setTitleEpoch((n) => n + 1);
     setCards([]);
     setUserOpenedByPage({});
@@ -246,16 +281,18 @@ export function App() {
     <div className="app">
       <TitleBar
         key={titleEpoch}
-        onOpen={() => {
-          void window.api.workspace.open().then(applyWorkspaceResult);
+        serverEnabled={startEnabled(hasWorkspace)}
+        running={serverRunning}
+        onServerStart={() => {
+          setServerRunning(true);
+          return Promise.resolve(window.api.server.start()).catch(() => setServerRunning(false));
         }}
-        onWizardSubmit={(payload) => {
-          void window.api.workspace.new(payload).then(applyWorkspaceResult);
-        }}
-        onServerStart={() => window.api.server.start()}
         onServerStop={() => {
+          setServerRunning(false);
           void window.api.server.stop();
         }}
+        onOpenGuide={() => {}}
+        onOpenSettings={() => {}}
       />
       {workspaceError != null && <p data-testid="workspace-error">{workspaceError}</p>}
       <PageTabs
@@ -289,6 +326,7 @@ export function App() {
         }}
       />
       <div className="body">
+        <WorkspaceRail />
         <BrowserPane
           path={active.path}
           onPathChange={(path) => {
@@ -318,8 +356,13 @@ export function App() {
             setScrollToRel(relPath);
           }}
         />
-        <WorkspaceRail />
       </div>
+      <StatusBar
+        folderName={folderName}
+        branch={branch}
+        serverOn={serverRunning}
+        pagePath={active.path}
+      />
       <div data-testid="dialog-missing-mains" hidden={missing == null}>
         {missing?.map((src) => (
           <div key={src}>{src}</div>

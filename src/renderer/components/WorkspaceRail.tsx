@@ -63,23 +63,23 @@ export function WorkspaceRail() {
   }
 
   return (
-    <aside className="workspace-rail">
-      <div className="workspace-rail-icons">
-        <button type="button" data-testid="rail-files" onClick={() => toggle("files")}>
+    <>
+      <div className="activity-bar">
+        <button type="button" data-testid="rail-files" title="Files" onClick={() => toggle("files")}>
           Files
         </button>
-        <button type="button" data-testid="rail-git" onClick={() => toggle("git")}>
+        <button type="button" data-testid="rail-git" title="Git" onClick={() => toggle("git")}>
           Git
         </button>
-        <button type="button" data-testid="rail-rejected" onClick={() => toggle("rejected")}>
+        <button type="button" data-testid="rail-rejected" title="Rejected" onClick={() => toggle("rejected")}>
           Rejected
         </button>
-        <button type="button" data-testid="rail-logs" onClick={() => toggle("logs")}>
+        <button type="button" data-testid="rail-logs" title="Logs" onClick={() => toggle("logs")}>
           Logs
         </button>
       </div>
       {panel != null && (
-        <div className="workspace-rail-panel" data-panel={panel}>
+        <div className="sidebar" data-panel={panel}>
           {panel === "files" && (
             <ul className="rail-file-list">
               {files.map((rel) => (
@@ -177,6 +177,6 @@ export function WorkspaceRail() {
           </button>
         </div>
       )}
-    </aside>
+    </>
   );
 }
