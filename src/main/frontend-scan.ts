@@ -7,21 +7,27 @@ import { planSourceActions } from "../shared/source-actions";
 import { listFrontendFiles } from "./frontend-tree";
 import { listVaultMarkdown } from "./vault-md";
 
-export function scanFrontendSources(args: {
+type ScanArgs = {
   frontendRoot: string;
   docsRoot: string;
   createExt: string[];
   rejectExt: string[];
   ignore: string[];
   rejectedMains: string[];
-}): { created: string[]; createdRels: string[]; rejectedMains: string[] } {
-  const sources = listFrontendFiles(args.frontendRoot, args.ignore);
+};
+
+type ScanResult = { created: string[]; createdRels: string[]; rejectedMains: string[] };
+
+function collectExistingMains(docsRoot: string): {
+  existing: { relPath: string; sourceRel: string }[];
+  knownMains: Set<string>;
+} {
   const existing: { relPath: string; sourceRel: string }[] = [];
   const knownMains = new Set<string>();
   try {
-    for (const rel of listVaultMarkdown(args.docsRoot)) {
+    for (const rel of listVaultMarkdown(docsRoot)) {
       try {
-        const source = readSourceFrontmatter(readFileSync(join(args.docsRoot, rel), "utf8"));
+        const source = readSourceFrontmatter(readFileSync(join(docsRoot, rel), "utf8"));
         if (!source) continue;
         const posix = toPosix(source);
         existing.push({ relPath: rel, sourceRel: posix });
@@ -33,21 +39,23 @@ export function scanFrontendSources(args: {
   } catch {
     // empty vault
   }
+  return { existing, knownMains };
+}
 
-  const planned = planSourceActions(sources, {
-    createExt: args.createExt,
-    rejectExt: args.rejectExt,
-    ignore: args.ignore,
-    rejectedMains: args.rejectedMains,
-    knownMains,
-  });
-
+function applyPlannedWrites(
+  docsRoot: string,
+  existing: { relPath: string; sourceRel: string }[],
+  planned: { create: string[]; reject: string[] },
+  rejectedMains: string[],
+  onWillWrite?: (relPath: string) => void
+): ScanResult {
   const created: string[] = [];
   const createdRels: string[] = [];
   for (const src of planned.create) {
     const rel = resolveMainDocRelPath(src, existing);
-    const abs = join(args.docsRoot, rel);
+    const abs = join(docsRoot, rel);
     if (existsSync(abs)) continue;
+    onWillWrite?.(rel);
     try {
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, renderMainDocTemplate(src), "utf8");
@@ -59,9 +67,42 @@ export function scanFrontendSources(args: {
     createdRels.push(rel);
   }
 
-  let rejectedMains = args.rejectedMains;
+  let nextRejected = rejectedMains;
   for (const src of planned.reject) {
-    rejectedMains = addRejected(rejectedMains, src);
+    nextRejected = addRejected(nextRejected, src);
   }
-  return { created, createdRels, rejectedMains };
+  return { created, createdRels, rejectedMains: nextRejected };
+}
+
+export function scanFrontendSources(args: ScanArgs): ScanResult {
+  const sources = listFrontendFiles(args.frontendRoot, args.ignore);
+  const { existing, knownMains } = collectExistingMains(args.docsRoot);
+  const planned = planSourceActions(sources, {
+    createExt: args.createExt,
+    rejectExt: args.rejectExt,
+    ignore: args.ignore,
+    rejectedMains: args.rejectedMains,
+    knownMains,
+  });
+  return applyPlannedWrites(args.docsRoot, existing, planned, args.rejectedMains);
+}
+
+export function applyOneFrontendSource(
+  args: ScanArgs & { sourceRel: string; onWillWrite?: (relPath: string) => void }
+): ScanResult {
+  const { existing, knownMains } = collectExistingMains(args.docsRoot);
+  const planned = planSourceActions([args.sourceRel], {
+    createExt: args.createExt,
+    rejectExt: args.rejectExt,
+    ignore: args.ignore,
+    rejectedMains: args.rejectedMains,
+    knownMains,
+  });
+  return applyPlannedWrites(
+    args.docsRoot,
+    existing,
+    planned,
+    args.rejectedMains,
+    args.onWillWrite
+  );
 }

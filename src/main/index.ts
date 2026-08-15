@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
-import { applyDoc, emptyGraph, hopsFromMains } from "../shared/doc-graph";
+import { applyDoc, emptyGraph, hopsFromMains, removeDoc } from "../shared/doc-graph";
 import { recomputeGroup, withBacklinks } from "../shared/doc-group";
 import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT, parseExtList } from "../shared/ext-rules";
 import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
@@ -34,7 +34,7 @@ import { DevServer } from "./dev-server";
 import { rebuildGraphFromVault, writeGraphFile } from "./doc-graph-store";
 import { searchMarkdown } from "./docs-search";
 import { WorkspaceWatcher } from "./file-watcher";
-import { scanFrontendSources } from "./frontend-scan";
+import { applyOneFrontendSource, scanFrontendSources } from "./frontend-scan";
 import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
 import { listFrontendFiles } from "./frontend-tree";
@@ -89,11 +89,36 @@ function relFromAbs(absPath: string): string | null {
   return toPosix(relative(root, abs));
 }
 
-watcher.on("doc-change", (absPath) => send("events:doc-change", absPath));
+watcher.on("doc-change", (absPath) => {
+  const rel = relFromAbs(absPath);
+  if (rel && workspaceRoot) {
+    try {
+      const content = readFileSync(absPath, "utf8");
+      graph = applyDoc(graph, rel, content);
+      writeGraphFile(workspaceRoot, graph);
+      recomputeAllPages();
+    } catch {
+      /* missing file */
+    }
+  }
+  send("events:doc-change", absPath);
+});
 watcher.on("doc-delete", (absPath) => {
   const rel = relFromAbs(absPath);
-  if (rel) forgetDocRel(pageCards, rel);
+  if (rel) {
+    if (workspaceRoot) {
+      graph = removeDoc(graph, rel);
+      writeGraphFile(workspaceRoot, graph);
+    }
+    forgetDocRel(pageCards, rel);
+  }
   send("events:doc-delete", absPath);
+});
+watcher.on("frontend-change", (absPath) => {
+  applyFrontendSourceChange(absPath);
+});
+watcher.on("frontend-delete", (absPath) => {
+  dropLoadedFrontendSource(absPath);
 });
 server.onLog((chunk) => send("events:server-log", chunk));
 server.onExit((info) => send("events:server-exit", info));
@@ -179,6 +204,49 @@ function runFrontendScan(): void {
   writeGraphFile(workspaceRoot, graph);
 }
 
+function applyFrontendSourceChange(absPath: string): void {
+  if (!workspaceRoot || !local || !shared || !local.frontendPath) return;
+  const sourceRel = toPosix(relative(local.frontendPath, absPath));
+  if (!sourceRel || sourceRel.startsWith("..")) return;
+  const result = applyOneFrontendSource({
+    frontendRoot: local.frontendPath,
+    docsRoot: workspaceRoot,
+    createExt: shared.frontend.createExt,
+    rejectExt: shared.frontend.rejectExt,
+    ignore: shared.frontend.ignore ?? [],
+    rejectedMains: local.rejectedMains,
+    sourceRel,
+    onWillWrite: (rel) => watcher.markSelfWrite(join(workspaceRoot!, rel)),
+  });
+  local = { ...local, rejectedMains: result.rejectedMains };
+  writeLocal(workspaceRoot, local);
+  for (const rel of result.createdRels) {
+    const abs = join(workspaceRoot, rel);
+    watcher.markSelfWrite(abs);
+    try {
+      const content = readFileSync(abs, "utf8");
+      graph = applyDoc(graph, rel, content);
+    } catch {
+      continue;
+    }
+  }
+  writeGraphFile(workspaceRoot, graph);
+  if (result.createdRels.length > 0) recomputeAllPages();
+}
+
+function dropLoadedFrontendSource(absPath: string): void {
+  if (!local?.frontendPath) return;
+  const sourceRel = toPosix(relative(local.frontendPath, absPath));
+  if (!sourceRel || sourceRel.startsWith("..")) return;
+  for (const pageId of pages.ids()) {
+    const sources = pages.get(pageId)?.sources ?? [];
+    if (!sources.some((src) => toPosix(src) === sourceRel)) continue;
+    const next = sources.filter((src) => toPosix(src) !== sourceRel);
+    const cards = recomputeCards(pageId, next);
+    sendPageState(pageId, next, cards);
+  }
+}
+
 function requireRoot(): string {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   return workspaceRoot;
@@ -258,6 +326,14 @@ function sendPageState(pageId: string, sources: string[], cards: DocCard[]): voi
   const missing = pendingByPage.get(pageId) ?? [];
   send("events:missing-mains", { pageId, missing });
   dialogPageId = missing.length > 0 ? pageId : dialogPageId === pageId ? null : dialogPageId;
+}
+
+function recomputeAllPages(): void {
+  for (const pageId of pages.ids()) {
+    const sources = pages.get(pageId)?.sources ?? [];
+    const cards = recomputeCards(pageId, sources);
+    sendPageState(pageId, sources, cards);
+  }
 }
 
 function handleCollectedSources(pageId: string, sources: string[]): void {

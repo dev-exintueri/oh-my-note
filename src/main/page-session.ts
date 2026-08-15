@@ -131,6 +131,10 @@ export class PageSessionManager {
     return this.activeId;
   }
 
+  ids(): string[] {
+    return [...this.sessions.keys()];
+  }
+
   private attachCdp(session: Session): void {
     session.detachCdp?.();
     session.detachCdp = null;
