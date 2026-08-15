@@ -1,15 +1,7 @@
 import { WebContentsView, type BrowserWindow, type Rectangle } from "electron";
 import { attachCdpSourceIndex } from "./cdp-source-index";
-
-export function joinOriginPath(origin: string, path: string): string {
-  const base = origin.replace(/\/+$/, "");
-  const p = path.startsWith("/") ? path : `/${path}`;
-  return `${base}${p}`;
-}
-
-export function normalizePagePath(path: string): string {
-  return path.startsWith("/") ? path : `/${path}`;
-}
+export { joinOriginPath, normalizePagePath } from "../shared/page-target";
+import { joinOriginPath, normalizePagePath } from "../shared/page-target";
 
 type Session = {
   id: string;
