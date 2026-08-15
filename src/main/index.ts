@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
@@ -22,6 +22,7 @@ import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
 import { PageSessionManager } from "./page-session";
 import { createWorkspace, openWorkspace } from "./workspace";
+import { listVaultMarkdown } from "./vault-md";
 import { attachWorkspaceSession } from "./workspace-session";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -101,20 +102,6 @@ function safeDocAbs(relPath: string): string {
   const abs = resolve(root, relPath);
   if (abs !== root && !abs.startsWith(root + sep)) throw new Error("INVALID_PATH");
   return abs;
-}
-
-function listVaultMarkdown(root: string): string[] {
-  const out: string[] = [];
-  const walk = (dir: string): void => {
-    for (const name of readdirSync(dir)) {
-      if (name === ".git" || name === "node_modules" || name === ".config") continue;
-      const abs = join(dir, name);
-      if (statSync(abs).isDirectory()) walk(abs);
-      else if (name.toLowerCase().endsWith(".md")) out.push(toPosix(relative(root, abs)));
-    }
-  };
-  walk(root);
-  return out;
 }
 
 function existingMains(root: string): { relPath: string; sourceRel: string }[] {
