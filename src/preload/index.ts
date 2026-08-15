@@ -35,16 +35,37 @@ export const API_CHANNELS = [
   "events:doc-delete",
   "events:server-exit",
   "events:server-log",
+  "workspace:pickNew",
+  "workspace:pickDir",
+  "settings:get",
+  "settings:save",
+  "prefs:get",
+  "prefs:set",
+  "docs:search",
+  "recents:list",
+  "recents:add",
+  "events:menu-command",
 ];
 
 const invoke = (channel: string, ...args: unknown[]): Promise<unknown> =>
   ipcRenderer.invoke(channel, ...args);
 
 contextBridge.exposeInMainWorld("api", {
+  platform: process.platform,
   workspace: {
     new: (payload: unknown) => invoke("workspace:new", payload),
     open: () => invoke("workspace:open"),
     state: () => invoke("workspace:state"),
+    pickNew: () => invoke("workspace:pickNew"),
+    pickDir: () => invoke("workspace:pickDir"),
+  },
+  settings: {
+    get: () => invoke("settings:get"),
+    save: (payload: unknown) => invoke("settings:save", payload),
+  },
+  prefs: {
+    get: () => invoke("prefs:get"),
+    set: (theme: unknown) => invoke("prefs:set", theme),
   },
   server: {
     start: () => invoke("server:start"),
@@ -67,6 +88,11 @@ contextBridge.exposeInMainWorld("api", {
     create: (relPath: string, content: string) => invoke("docs:create", relPath, content),
     open: (pageId: string, relPath: string) => invoke("docs:open", pageId, relPath),
     tree: () => invoke("docs:tree"),
+    search: (query: string) => invoke("docs:search", query),
+  },
+  recents: {
+    list: () => invoke("recents:list"),
+    add: (kind: "doc" | "page", value: string) => invoke("recents:add", kind, value),
   },
   mains: {
     respond: (payload: { accept: boolean; pageId?: string }) => invoke("mains:respond", payload),

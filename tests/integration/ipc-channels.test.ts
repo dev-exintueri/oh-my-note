@@ -41,6 +41,16 @@ const EXPECTED_CHANNELS = [
   "events:doc-delete",
   "events:server-exit",
   "events:server-log",
+  "workspace:pickNew",
+  "workspace:pickDir",
+  "settings:get",
+  "settings:save",
+  "prefs:get",
+  "prefs:set",
+  "docs:search",
+  "recents:list",
+  "recents:add",
+  "events:menu-command",
 ];
 
 describe("API_CHANNELS", () => {

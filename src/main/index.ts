@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
@@ -13,10 +13,16 @@ import {
 } from "../shared/page-events";
 import { addUserOpened, forgetDocRel } from "../shared/page-user-opened";
 import { addRejected, missingMainSources, removeRejected } from "../shared/rejected-mains";
+import { addRecentDoc, addRecentPage, emptyRecents } from "../shared/recents";
+import { isThemePref } from "../shared/theme";
 import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
+import { parseUiSettings, writeUiSettings } from "../shared/ui-settings";
 import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
-import { DEFAULT_LOCAL, sharedSettingsExists, writeLocal } from "./config-io";
+import { readPrefs, writePrefs } from "./app-prefs";
+import { buildAppMenu } from "./app-menu";
+import { DEFAULT_LOCAL, parseSharedSettings, sharedSettingsExists, writeLocal, writeShared } from "./config-io";
 import { DevServer } from "./dev-server";
+import { searchMarkdown } from "./docs-search";
 import { WorkspaceWatcher } from "./file-watcher";
 import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
@@ -32,6 +38,8 @@ type WizardPayload = {
   startCommand: string;
   origin: string;
   frontendPath: string;
+  root?: string;
+  ignore?: string[];
 };
 
 let mainWindow: BrowserWindow | null = null;
@@ -70,6 +78,25 @@ watcher.on("doc-delete", (absPath) => {
 });
 server.onLog((chunk) => send("events:server-log", chunk));
 server.onExit((info) => send("events:server-exit", info));
+
+function syncLiveSettings(nextShared: SharedSettings, nextLocal: LocalSettings): void {
+  if (!workspaceRoot) return;
+  shared = nextShared;
+  local = nextLocal;
+  writeShared(workspaceRoot, nextShared);
+  writeLocal(workspaceRoot, nextLocal);
+  attachWorkspaceSession({
+    server,
+    watcher,
+    root: workspaceRoot,
+    frontendPath: nextLocal.frontendPath,
+  });
+  pages.configure({
+    origin: nextShared.frontend.origin,
+    frontendRoot: nextLocal.frontendPath,
+    ignore: nextShared.frontend.ignore ?? [],
+  });
+}
 
 function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: LocalSettings): void {
   attachWorkspaceSession({
@@ -269,6 +296,7 @@ function createWindow(): void {
     title: "my-app-note",
     width: 1280,
     height: 800,
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     webPreferences: {
       preload: existsSync(join(here, "../preload/index.mjs"))
         ? join(here, "../preload/index.mjs")
@@ -279,6 +307,7 @@ function createWindow(): void {
     },
   });
   mainWindow.setTitle("my-app-note");
+  Menu.setApplicationMenu(buildAppMenu(mainWindow));
   pages.attachWindow(mainWindow);
 
   const entry = rendererEntryUrl();
@@ -300,15 +329,21 @@ function createWindow(): void {
 
 function registerIpc(): void {
   ipcMain.handle("workspace:new", async (_event, payload: WizardPayload) => {
-    const root = await pickDirectory();
+    const root =
+      typeof payload.root === "string" && payload.root.length > 0
+        ? payload.root
+        : await pickDirectory();
     if (!root) return { ok: false, cancelled: true };
     try {
+      const ignore = Array.isArray(payload.ignore)
+        ? payload.ignore.filter((item): item is string => typeof item === "string")
+        : [];
       const nextShared: SharedSettings = {
         frontend: {
           githubUrl: payload.githubUrl,
           startCommand: payload.startCommand,
           origin: payload.origin,
-          ignore: [],
+          ignore,
         },
       };
       createWorkspace(root, nextShared);
@@ -320,6 +355,19 @@ function registerIpc(): void {
     } catch (err) {
       return fail(err);
     }
+  });
+
+  ipcMain.handle("workspace:pickNew", async () => {
+    const root = await pickDirectory();
+    if (!root) return { ok: false, cancelled: true };
+    if (readdirSync(root).length > 0) return { ok: false, error: "Directory must be empty" };
+    return { ok: true, root };
+  });
+
+  ipcMain.handle("workspace:pickDir", async () => {
+    const root = await pickDirectory();
+    if (!root) return { ok: false, cancelled: true };
+    return { ok: true, root };
   });
 
   ipcMain.handle("workspace:open", async () => {
@@ -407,6 +455,10 @@ function registerIpc(): void {
     return { pageId, cards };
   });
   ipcMain.handle("docs:tree", async () => listVaultMarkdown(requireRoot()));
+  ipcMain.handle("docs:search", async (_event, query: string) => {
+    if (!workspaceRoot) return [];
+    return searchMarkdown(requireRoot(), query);
+  });
 
   ipcMain.handle("mains:respond", async (_event, payload: { accept: boolean; pageId?: string }) => {
     const pageId = payload.pageId ?? dialogPageId;
@@ -475,6 +527,95 @@ function registerIpc(): void {
   ipcMain.handle("gitFrontend:pull", async () => {
     if (!local) throw new Error("NO_WORKSPACE");
     await pullFrontend(local.frontendPath);
+  });
+
+  ipcMain.handle("settings:get", async () => {
+    const theme = readPrefs(app.getPath("userData")).theme;
+    return { root: workspaceRoot, shared, local, theme };
+  });
+
+  ipcMain.handle(
+    "settings:save",
+    async (
+      _event,
+      patch: {
+        shared?: SharedSettings["frontend"];
+        local?: Partial<Pick<LocalSettings, "frontendPath" | "githubToken" | "ui">>;
+      }
+    ) => {
+      if (!workspaceRoot || !shared || !local) return { ok: false, error: "NO_WORKSPACE" };
+      try {
+        let nextShared = shared;
+        let nextLocal = local;
+        if (patch.shared) {
+          const ignore = Array.isArray(patch.shared.ignore)
+            ? patch.shared.ignore.filter((item): item is string => typeof item === "string")
+            : shared.frontend.ignore;
+          nextShared = parseSharedSettings({
+            frontend: {
+              githubUrl: patch.shared.githubUrl,
+              startCommand: patch.shared.startCommand,
+              origin: patch.shared.origin,
+              ignore,
+            },
+          });
+        }
+        if (patch.local) {
+          nextLocal = {
+            ...local,
+            frontendPath:
+              typeof patch.local.frontendPath === "string" ? patch.local.frontendPath : local.frontendPath,
+            githubToken: patch.local.githubToken !== undefined ? patch.local.githubToken : local.githubToken,
+            ui: patch.local.ui !== undefined ? { ...local.ui, ...patch.local.ui } : local.ui,
+          };
+        }
+
+        const frontendPathChanged = typeof patch.local?.frontendPath === "string";
+        const githubUrlChanged = typeof patch.shared?.githubUrl === "string";
+        if ((frontendPathChanged || githubUrlChanged) && nextLocal.frontendPath.length > 0) {
+          const verified = await verifyFrontendPath(nextLocal.frontendPath, nextShared.frontend.githubUrl);
+          if (!verified.ok) {
+            nextShared = {
+              frontend: { ...nextShared.frontend, githubUrl: shared.frontend.githubUrl },
+            };
+            nextLocal = { ...nextLocal, frontendPath: local.frontendPath };
+            syncLiveSettings(nextShared, nextLocal);
+            return { ok: false, error: verified.reason };
+          }
+        }
+
+        syncLiveSettings(nextShared, nextLocal);
+        return { ok: true };
+      } catch (err) {
+        return fail(err);
+      }
+    }
+  );
+
+  ipcMain.handle("prefs:get", async () => readPrefs(app.getPath("userData")));
+
+  ipcMain.handle("prefs:set", async (_event, theme: unknown) => {
+    if (!isThemePref(theme)) return { ok: false };
+    writePrefs(app.getPath("userData"), { theme });
+    if (workspaceRoot && local) {
+      local = { ...local, ui: writeUiSettings(local.ui, { theme }) };
+      writeLocal(workspaceRoot, local);
+    }
+    return { ok: true, theme };
+  });
+
+  ipcMain.handle("recents:list", async () => {
+    if (!local) return emptyRecents();
+    return parseUiSettings(local.ui).recents;
+  });
+
+  ipcMain.handle("recents:add", async (_event, kind: "doc" | "page", value: string) => {
+    if (!workspaceRoot || !local) return emptyRecents();
+    const current = parseUiSettings(local.ui).recents;
+    const recents = kind === "doc" ? addRecentDoc(current, value) : addRecentPage(current, value);
+    local = { ...local, ui: writeUiSettings(local.ui, { recents }) };
+    writeLocal(workspaceRoot, local);
+    return recents;
   });
 }
 
