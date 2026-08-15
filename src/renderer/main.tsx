@@ -27,6 +27,12 @@ declare global {
         activate: (id: string) => Promise<unknown>;
         setPath: (id: string, path: string) => Promise<unknown>;
       };
+      docs: {
+        read: (relPath: string) => Promise<unknown>;
+        write: (relPath: string, content: string) => Promise<unknown>;
+        create: (relPath: string, content: string) => Promise<unknown>;
+        tree: () => Promise<unknown>;
+      };
     };
   }
 }

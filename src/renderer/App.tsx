@@ -73,8 +73,6 @@ export function App() {
           Reject
         </button>
       </div>
-      <a data-testid="wiki-link" hidden />
-      <a data-testid="wiki-broken" hidden />
     </div>
   );
 }

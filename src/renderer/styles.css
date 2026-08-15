@@ -68,6 +68,55 @@ body {
   padding: 8px;
 }
 
+.doc-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.md-editor {
+  display: flex;
+  gap: 8px;
+  min-height: 160px;
+}
+
+.md-editor--source .md-editor-source,
+.md-editor--preview .md-editor-preview {
+  flex: 1;
+  min-width: 0;
+}
+
+.md-editor--split .md-editor-source,
+.md-editor--split .md-editor-preview {
+  flex: 1;
+  min-width: 0;
+}
+
+.md-editor-source {
+  border: 1px solid #ddd;
+  overflow: auto;
+}
+
+.md-editor-preview {
+  border: 1px solid #ddd;
+  padding: 8px;
+  overflow: auto;
+}
+
+.md-editor-preview .wiki-link {
+  color: #0b57d0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.md-editor-preview .wiki-broken {
+  color: #b3261e;
+  text-decoration: underline wavy;
+  cursor: pointer;
+}
+
 .open-doc-tabs,
 .workspace-rail {
   display: flex;
