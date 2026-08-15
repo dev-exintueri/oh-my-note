@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
-import { recomputeGroup } from "../shared/doc-group";
+import { applyDoc, emptyGraph, hopsFromMains } from "../shared/doc-graph";
+import { recomputeGroup, withBacklinks } from "../shared/doc-group";
 import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT, parseExtList } from "../shared/ext-rules";
 import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
 import { resolveMainDocRelPath, toPosix } from "../shared/path-mirror";
@@ -13,12 +14,12 @@ import {
   updatePendingMains
 } from "../shared/page-events";
 import { forgetDocRel } from "../shared/page-user-opened";
-import { addRejected, missingMainSources, removeRejected } from "../shared/rejected-mains";
+import { addRejected, removeRejected } from "../shared/rejected-mains";
 import { addRecentDoc, addRecentPage, emptyRecents } from "../shared/recents";
+import { planSourceActions } from "../shared/source-actions";
 import { isThemePref } from "../shared/theme";
 import type { DocCard, LocalSettings, SharedSettings } from "../shared/types";
 import { parseUiSettings, writeUiSettings } from "../shared/ui-settings";
-import { parseWikiLinks, resolveWikiTarget } from "../shared/wiki";
 import { readPrefs, writePrefs } from "./app-prefs";
 import { buildAppMenu } from "./app-menu";
 import {
@@ -30,8 +31,10 @@ import {
   writeShared,
 } from "./config-io";
 import { DevServer } from "./dev-server";
+import { rebuildGraphFromVault, writeGraphFile } from "./doc-graph-store";
 import { searchMarkdown } from "./docs-search";
 import { WorkspaceWatcher } from "./file-watcher";
+import { scanFrontendSources } from "./frontend-scan";
 import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
 import { listFrontendFiles } from "./frontend-tree";
@@ -57,6 +60,7 @@ let mainWindow: BrowserWindow | null = null;
 let workspaceRoot: string | null = null;
 let shared: SharedSettings | null = null;
 let local: LocalSettings | null = null;
+let graph = emptyGraph();
 
 const server = new DevServer();
 const watcher = new WorkspaceWatcher();
@@ -112,6 +116,9 @@ function syncLiveSettings(nextShared: SharedSettings, nextLocal: LocalSettings):
     frontendRoot: nextLocal.frontendPath,
     ignore: nextShared.frontend.ignore ?? [],
   });
+  if (previousFrontendPath !== nextLocal.frontendPath && nextLocal.frontendPath.length > 0) {
+    runFrontendScan();
+  }
 }
 
 function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: LocalSettings): void {
@@ -127,11 +134,52 @@ function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: Lo
   pageCards.clear();
   pendingByPage = new Map();
   dialogPageId = null;
+  try {
+    graph = rebuildGraphFromVault(root);
+  } catch {
+    graph = emptyGraph();
+    try {
+      graph = rebuildGraphFromVault(root);
+    } catch {
+      graph = emptyGraph();
+    }
+  }
+  if (nextLocal.frontendPath) {
+    runFrontendScan();
+  }
   pages.configure({
     origin: nextShared.frontend.origin,
     frontendRoot: nextLocal.frontendPath,
     ignore: nextShared.frontend.ignore ?? [],
   });
+}
+
+function runFrontendScan(): void {
+  if (!workspaceRoot || !local || !shared || !local.frontendPath) return;
+  const result = scanFrontendSources({
+    frontendRoot: local.frontendPath,
+    docsRoot: workspaceRoot,
+    createExt: shared.frontend.createExt,
+    rejectExt: shared.frontend.rejectExt,
+    ignore: shared.frontend.ignore ?? [],
+    rejectedMains: local.rejectedMains,
+  });
+  local = { ...local, rejectedMains: result.rejectedMains };
+  writeLocal(workspaceRoot, local);
+  const existing = existingMains(workspaceRoot);
+  for (const src of result.created) {
+    const owner = existing.find((e) => toPosix(e.sourceRel) === toPosix(src));
+    const rel = owner?.relPath ?? resolveMainDocRelPath(src, existing);
+    const abs = join(workspaceRoot, rel);
+    watcher.markSelfWrite(abs);
+    try {
+      const content = readFileSync(abs, "utf8");
+      graph = applyDoc(graph, rel, content);
+    } catch {
+      continue;
+    }
+  }
+  writeGraphFile(workspaceRoot, graph);
 }
 
 function requireRoot(): string {
@@ -192,29 +240,6 @@ function mainsForLoaded(
   return map;
 }
 
-function wikiHopsFor(mains: Map<string, string>, root: string): { fromRel: string; toRel: string }[] {
-  const files = listVaultMarkdown(root);
-  const hops: { fromRel: string; toRel: string }[] = [];
-  const seen = new Set<string>();
-  for (const mainRel of mains.values()) {
-    let content = "";
-    try {
-      content = readFileSync(join(root, mainRel), "utf8");
-    } catch {
-      continue;
-    }
-    for (const link of parseWikiLinks(content)) {
-      const resolved = resolveWikiTarget(link.target, files);
-      if (resolved.kind === "broken") continue;
-      const key = `${mainRel}\0${resolved.relPath}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      hops.push({ fromRel: mainRel, toRel: resolved.relPath });
-    }
-  }
-  return hops;
-}
-
 function recomputeCards(pageId: string, sources: string[]): DocCard[] {
   const root = requireRoot();
   const existing = existingMains(root);
@@ -223,10 +248,11 @@ function recomputeCards(pageId: string, sources: string[]): DocCard[] {
     previous: pageCards.get(pageId) ?? [],
     loadedSources: sources,
     mains,
-    wikiHops: wikiHopsFor(mains, root),
+    wikiHops: hopsFromMains(graph, [...mains.values()]),
   });
-  pageCards.set(pageId, cards);
-  return cards;
+  const withLinks = withBacklinks(cards, graph);
+  pageCards.set(pageId, withLinks);
+  return withLinks;
 }
 
 function sendPageState(pageId: string, sources: string[], cards: DocCard[]): void {
@@ -238,14 +264,25 @@ function sendPageState(pageId: string, sources: string[], cards: DocCard[]): voi
 }
 
 function handleCollectedSources(pageId: string, sources: string[]): void {
-  if (!workspaceRoot || !local) return;
+  if (!workspaceRoot || !local || !shared) return;
   const existing = existingMains(workspaceRoot);
-  const missing = missingMainSources(
-    sources,
-    local.rejectedMains,
-    knownMainSources(sources, existing, workspaceRoot)
-  );
-  pendingByPage = updatePendingMains(pendingByPage, pageId, missing);
+  const planned = planSourceActions(sources, {
+    createExt: shared.frontend.createExt,
+    rejectExt: shared.frontend.rejectExt,
+    ignore: shared.frontend.ignore ?? [],
+    rejectedMains: local.rejectedMains,
+    knownMains: knownMainSources(sources, existing, workspaceRoot),
+  });
+  if (planned.create.length > 0) {
+    writeMainTemplates(planned.create);
+  }
+  if (planned.reject.length > 0) {
+    let rejected = local.rejectedMains;
+    for (const src of planned.reject) rejected = addRejected(rejected, src);
+    local = { ...local, rejectedMains: rejected };
+    writeLocal(workspaceRoot, local);
+  }
+  pendingByPage = updatePendingMains(pendingByPage, pageId, planned.ask);
   const cards = recomputeCards(pageId, sources);
   sendPageState(pageId, sources, cards);
 }
@@ -256,11 +293,18 @@ function writeMainTemplates(sources: string[]): void {
   for (const src of sources) {
     const rel = resolveMainDocRelPath(src, existing);
     const abs = join(root, rel);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, renderMainDocTemplate(src), "utf8");
+    const content = renderMainDocTemplate(src);
+    try {
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, content, "utf8");
+    } catch {
+      continue;
+    }
     watcher.markSelfWrite(abs);
+    graph = applyDoc(graph, rel, content);
     existing.push({ relPath: rel, sourceRel: toPosix(src) });
   }
+  writeGraphFile(root, graph);
 }
 
 function isE2E(): boolean {
