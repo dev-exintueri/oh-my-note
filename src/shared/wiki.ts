@@ -35,3 +35,15 @@ export function createPathForBrokenWiki(target: string): string {
   const t = target.replaceAll("\\", "/").replace(/\.md$/i, "");
   return `${t}.md`;
 }
+
+function isInsideVault(rel: string): boolean {
+  const p = rel.replaceAll("\\", "/");
+  if (p.startsWith("/") || p.startsWith("~")) return false;
+  return !p.split("/").includes("..");
+}
+
+export function wikiTargetRel(target: string, vaultFiles: string[]): string | null {
+  const resolved = resolveWikiTarget(target, vaultFiles);
+  const rel = resolved.kind === "broken" ? createPathForBrokenWiki(target) : resolved.relPath;
+  return isInsideVault(rel) ? rel : null;
+}

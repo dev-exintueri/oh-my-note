@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   createPathForBrokenWiki,
   parseWikiLinks,
-  resolveWikiTarget
+  resolveWikiTarget,
+  wikiTargetRel
 } from "../../src/shared/wiki";
 
 describe("parseWikiLinks", () => {
@@ -45,5 +46,19 @@ describe("createPathForBrokenWiki", () => {
 
   it("keeps relative paths", () => {
     expect(createPathForBrokenWiki("path/to/Note")).toBe("path/to/Note.md");
+  });
+});
+
+describe("wikiTargetRel", () => {
+  const files = ["src/Home.md"];
+
+  it("returns the resolved path or a new vault-relative md path", () => {
+    expect(wikiTargetRel("Home", files)).toBe("src/Home.md");
+    expect(wikiTargetRel("Note", files)).toBe("Note.md");
+  });
+
+  it("rejects paths that leave the vault", () => {
+    expect(wikiTargetRel("../secret", files)).toBeNull();
+    expect(wikiTargetRel("/etc/passwd", files)).toBeNull();
   });
 });
