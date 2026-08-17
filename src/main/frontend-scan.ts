@@ -18,6 +18,18 @@ type ScanArgs = {
 
 type ScanResult = { created: string[]; createdRels: string[]; rejectedMains: string[] };
 
+export function frontendSourcePersist(args: {
+  prevRejected: string[];
+  nextRejected: string[];
+  createdRels: string[];
+}): { writeLocal: boolean; writeGraph: boolean } {
+  const { prevRejected, nextRejected, createdRels } = args;
+  const writeLocal =
+    prevRejected.length !== nextRejected.length ||
+    prevRejected.some((item, i) => item !== nextRejected[i]);
+  return { writeLocal, writeGraph: createdRels.length > 0 };
+}
+
 function collectExistingMains(docsRoot: string): {
   existing: { relPath: string; sourceRel: string }[];
   knownMains: Set<string>;

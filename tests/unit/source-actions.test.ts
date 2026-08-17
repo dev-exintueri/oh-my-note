@@ -35,4 +35,13 @@ describe("planSourceActions", () => {
       })
     ).toEqual({ create: [], reject: [], ask: [] });
   });
+
+  it("does not reject a rejectExt source that already has a main", () => {
+    expect(
+      planSourceActions(["src/App.css"], {
+        ...opts,
+        knownMains: new Set(["src/App.css"]),
+      })
+    ).toEqual({ create: [], reject: [], ask: [] });
+  });
 });

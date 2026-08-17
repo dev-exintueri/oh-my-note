@@ -22,6 +22,7 @@ export function DocCard(props: {
   const [value, setValue] = useState("");
   const [synced, setSynced] = useState("");
   const files = props.files ?? [];
+  const backlinks = props.backlinks ?? [];
   const dirty = value !== synced;
 
   const relPathRef = useRef(props.relPath);
@@ -122,20 +123,22 @@ export function DocCard(props: {
           props.onWikiClick?.(target, broken);
         }}
       />
-      <ul className="doc-backlinks" data-testid="doc-backlinks">
-        {(props.backlinks ?? []).map((rel) => (
-          <li key={rel}>
-            <button
-              type="button"
-              data-testid="doc-backlink"
-              data-rel={rel}
-              onClick={() => props.onBacklink?.(rel)}
-            >
-              {rel}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {backlinks.length > 0 ? (
+        <ul className="doc-backlinks" data-testid="doc-backlinks">
+          {backlinks.map((rel) => (
+            <li key={rel}>
+              <button
+                type="button"
+                data-testid="doc-backlink"
+                data-rel={rel}
+                onClick={() => props.onBacklink?.(rel)}
+              >
+                {rel}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </article>
   );
 }

@@ -1,12 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isRendererEntryUrl, shouldOpenExternally } from "../shared/window-nav";
-import { applyDoc, emptyGraph, ensureWikiTargets, hopsFromMains, removeDoc } from "../shared/doc-graph";
+import { applyDoc, emptyGraph, ensureWikiTargets, hopsFromMains, mainsFromGraph, removeDoc } from "../shared/doc-graph";
 import { recomputeGroup, withBacklinks } from "../shared/doc-group";
 import { DEFAULT_CREATE_EXT, DEFAULT_REJECT_EXT, parseExtList } from "../shared/ext-rules";
-import { readSourceFrontmatter, renderMainDocTemplate } from "../shared/main-doc";
+import { renderMainDocTemplate } from "../shared/main-doc";
 import { resolveMainDocRelPath, toPosix } from "../shared/path-mirror";
 import {
   dismissMissingForPage,
@@ -33,9 +33,10 @@ import {
 } from "./config-io";
 import { DevServer } from "./dev-server";
 import { rebuildGraphFromVault, writeGraphFile } from "./doc-graph-store";
+import { createDebouncedGraphWrite } from "./debounced-graph-write";
 import { searchMarkdown } from "./docs-search";
 import { WorkspaceWatcher } from "./file-watcher";
-import { applyOneFrontendSource, scanFrontendSources } from "./frontend-scan";
+import { applyOneFrontendSource, frontendSourcePersist, scanFrontendSources } from "./frontend-scan";
 import { docsAddRemote, docsCommit, docsPull, docsPush, docsStatus } from "./git-docs";
 import { cloneFrontend, pullFrontend, verifyFrontendPath } from "./git-frontend";
 import { listFrontendFiles } from "./frontend-tree";
@@ -43,6 +44,7 @@ import { PageSessionManager } from "./page-session";
 import { createWorkspace, directoryCreateBlockReason, openWorkspace } from "./workspace";
 import { listVaultMarkdown } from "./vault-md";
 import { attachWorkspaceSession, reattachWatcherIfPathChanged } from "./workspace-session";
+import { adoptOrCreateWikiTarget } from "./wiki-targets";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -65,6 +67,7 @@ let graph = emptyGraph();
 
 const server = new DevServer();
 const watcher = new WorkspaceWatcher();
+const graphWrite = createDebouncedGraphWrite();
 const pageCards = new Map<string, DocCard[]>();
 let pendingByPage = new Map<string, string[]>();
 let dialogPageId: string | null = null;
@@ -104,7 +107,7 @@ watcher.on("doc-change", (absPath) => {
     try {
       const content = readFileSync(absPath, "utf8");
       graph = applyDoc(graph, rel, content);
-      writeGraphFile(workspaceRoot, graph);
+      graphWrite.schedule(workspaceRoot, graph);
       recomputeAllPages();
     } catch {
       /* missing file */
@@ -119,7 +122,7 @@ watcher.on("doc-delete", (absPath) => {
     skipDocsWriteUntil.set(posix, Date.now() + SKIP_DOCS_WRITE_MS);
     if (workspaceRoot) {
       graph = removeDoc(graph, posix);
-      writeGraphFile(workspaceRoot, graph);
+      graphWrite.schedule(workspaceRoot, graph);
     }
     forgetDocRel(pageCards, posix);
     // Arm renderer discard before sources recompute unmounts the card.
@@ -162,6 +165,7 @@ function syncLiveSettings(nextShared: SharedSettings, nextLocal: LocalSettings):
 }
 
 function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: LocalSettings): void {
+  graphWrite.flush();
   attachWorkspaceSession({
     server,
     watcher,
@@ -234,8 +238,13 @@ function applyFrontendSourceChange(absPath: string): void {
     sourceRel,
     onWillWrite: (rel) => watcher.markSelfWrite(join(workspaceRoot!, rel)),
   });
+  const persist = frontendSourcePersist({
+    prevRejected: local.rejectedMains,
+    nextRejected: result.rejectedMains,
+    createdRels: result.createdRels,
+  });
   local = { ...local, rejectedMains: result.rejectedMains };
-  writeLocal(workspaceRoot, local);
+  if (persist.writeLocal) writeLocal(workspaceRoot, local);
   for (const rel of result.createdRels) {
     const abs = join(workspaceRoot, rel);
     watcher.markSelfWrite(abs);
@@ -246,7 +255,7 @@ function applyFrontendSourceChange(absPath: string): void {
       continue;
     }
   }
-  writeGraphFile(workspaceRoot, graph);
+  if (persist.writeGraph) graphWrite.schedule(workspaceRoot, graph);
   if (result.createdRels.length > 0) recomputeAllPages();
 }
 
@@ -277,13 +286,8 @@ function safeDocAbs(relPath: string): string {
   return abs;
 }
 
-function existingMains(root: string): { relPath: string; sourceRel: string }[] {
-  const out: { relPath: string; sourceRel: string }[] = [];
-  for (const rel of listVaultMarkdown(root)) {
-    const source = readSourceFrontmatter(readFileSync(join(root, rel), "utf8"));
-    if (source) out.push({ relPath: rel, sourceRel: toPosix(source) });
-  }
-  return out;
+function existingMainsFromGraph(): { relPath: string; sourceRel: string }[] {
+  return mainsFromGraph(graph);
 }
 
 function knownMainSources(
@@ -325,7 +329,7 @@ function mainsForLoaded(
 
 function recomputeCards(pageId: string, sources: string[]): DocCard[] {
   const root = requireRoot();
-  const existing = existingMains(root);
+  const existing = existingMainsFromGraph();
   const mains = mainsForLoaded(sources, existing, root);
   const { cards } = recomputeGroup({
     previous: pageCards.get(pageId) ?? [],
@@ -356,7 +360,7 @@ function recomputeAllPages(): void {
 
 function handleCollectedSources(pageId: string, sources: string[]): void {
   if (!workspaceRoot || !local || !shared) return;
-  const existing = existingMains(workspaceRoot);
+  const existing = existingMainsFromGraph();
   const planned = planSourceActions(sources, {
     createExt: shared.frontend.createExt,
     rejectExt: shared.frontend.rejectExt,
@@ -380,7 +384,7 @@ function handleCollectedSources(pageId: string, sources: string[]): void {
 
 function writeMainTemplates(sources: string[]): void {
   const root = requireRoot();
-  const existing = existingMains(root);
+  const existing = existingMainsFromGraph();
   for (const src of sources) {
     const rel = resolveMainDocRelPath(src, existing);
     const abs = join(root, rel);
@@ -395,7 +399,7 @@ function writeMainTemplates(sources: string[]): void {
     graph = applyDoc(graph, rel, content);
     existing.push({ relPath: rel, sourceRel: toPosix(src) });
   }
-  writeGraphFile(root, graph);
+  graphWrite.schedule(root, graph);
 }
 
 function isE2E(): boolean {
@@ -611,7 +615,7 @@ function registerIpc(): void {
     writeFileSync(abs, content, "utf8");
     watcher.markSelfWrite(abs);
     graph = applyDoc(graph, relPath, content);
-    writeGraphFile(requireRoot(), graph);
+    graphWrite.schedule(requireRoot(), graph);
     const pageId = pages.getActiveId();
     if (pageId) {
       const loaded = pages.get(pageId)?.sources ?? [];
@@ -627,13 +631,11 @@ function registerIpc(): void {
     for (const rel of ensured.created) {
       skipDocsWriteUntil.delete(toPosix(rel));
       const abs = safeDocAbs(rel);
-      const body = `# ${basename(rel, ".md")}\n`;
-      mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, body, "utf8");
-      watcher.markSelfWrite(abs);
-      graph = applyDoc(graph, rel, body);
+      const adopted = adoptOrCreateWikiTarget(graph, rel, abs);
+      graph = adopted.graph;
+      if (adopted.wrote) watcher.markSelfWrite(abs);
     }
-    writeGraphFile(requireRoot(), graph);
+    graphWrite.schedule(requireRoot(), graph);
     const pageId = pages.getActiveId();
     if (!pageId) return { pageId: null, cards: [] };
     const loaded = pages.get(pageId)?.sources ?? [];
@@ -833,6 +835,7 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  graphWrite.flush();
   pages.destroyAll();
   watcher.close();
   server.stop();

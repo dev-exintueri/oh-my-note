@@ -5,6 +5,7 @@ import {
   hopsFromMains,
   incoming,
   isOrphan,
+  mainsFromGraph,
   rebuildGraph,
   removeDoc,
 } from "../../src/shared/doc-graph";
@@ -65,5 +66,13 @@ describe("doc-graph", () => {
     const result = ensureWikiTargets(graph, "src/Home.md", true);
     expect(result.created).toEqual(["Related note.md"]);
     expect(result.graph.docs["Related note.md"].source).toBeNull();
+  });
+
+  it("lists vault docs whose source frontmatter is set", () => {
+    const graph = rebuildGraph([
+      { relPath: "src/Home.md", content: home },
+      { relPath: "auth.md", content: auth },
+    ]);
+    expect(mainsFromGraph(graph)).toEqual([{ relPath: "src/Home.md", sourceRel: "src/Home.tsx" }]);
   });
 });

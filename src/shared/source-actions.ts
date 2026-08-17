@@ -24,7 +24,7 @@ export function planSourceActions(
 
     const action = classifySource(source, opts.createExt, opts.rejectExt, opts.ignore);
     if (action === "create" && !knownSet.has(posix)) create.push(posix);
-    else if (action === "reject") reject.push(posix);
+    else if (action === "reject" && !knownSet.has(posix)) reject.push(posix);
     else if (action === "ask" && !knownSet.has(posix)) ask.push(posix);
   }
 

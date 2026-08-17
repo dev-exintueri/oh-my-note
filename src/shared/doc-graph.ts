@@ -43,6 +43,14 @@ export function removeDoc(graph: DocGraph, relPath: string): DocGraph {
   return { docs };
 }
 
+export function mainsFromGraph(graph: DocGraph): { relPath: string; sourceRel: string }[] {
+  const out: { relPath: string; sourceRel: string }[] = [];
+  for (const [relPath, node] of Object.entries(graph.docs)) {
+    if (node.source) out.push({ relPath, sourceRel: toPosix(node.source) });
+  }
+  return out;
+}
+
 export function incoming(graph: DocGraph, relPath: string): string[] {
   const posix = toPosix(relPath);
   return Object.entries(graph.docs)

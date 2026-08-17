@@ -34,6 +34,12 @@ test("scan creates mains and rejected list, wiki type opens and closes a visible
     await expect(page.getByTestId("page-tab")).toHaveCount(tabsBefore);
     await expect(page.getByTestId("open-doc-tab")).toHaveCount(await page.getByTestId("doc-card").count());
     await expectVisibleBox(page.locator('[data-card-id="Related note.md"]'));
+    const backlink = page.locator(
+      '[data-card-id="Related note.md"] [data-testid="doc-backlink"][data-rel="src/pages/Home.md"]'
+    );
+    await expectVisibleBox(backlink);
+    await backlink.click({ timeout: 15_000, force: true });
+    await expect(page.getByTestId("path-input")).toHaveValue("/src/pages/Home.tsx");
 
     await editor.click();
     await page.keyboard.press("Meta+ArrowDown");
