@@ -34,6 +34,9 @@ test("scan creates mains and rejected list, wiki type opens and closes a visible
     await expect(page.getByTestId("page-tab")).toHaveCount(tabsBefore);
     await expect(page.getByTestId("open-doc-tab")).toHaveCount(await page.getByTestId("doc-card").count());
     await expectVisibleBox(page.locator('[data-card-id="Related note.md"]'));
+    expect(existsSync(join(dirs.docs, "R.md"))).toBe(false);
+    expect(existsSync(join(dirs.docs, "Re.md"))).toBe(false);
+    expect(existsSync(join(dirs.docs, "Rel.md"))).toBe(false);
     const backlink = page.locator(
       '[data-card-id="Related note.md"] [data-testid="doc-backlink"][data-rel="src/pages/Home.md"]'
     );

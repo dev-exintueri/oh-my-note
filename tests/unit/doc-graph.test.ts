@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyDoc,
+  emptyGraph,
   ensureWikiTargets,
   hopsFromMains,
   incoming,
@@ -68,11 +69,28 @@ describe("doc-graph", () => {
     expect(result.graph.docs["Related note.md"].source).toBeNull();
   });
 
+  it("does not record outgoing links for unclosed wiki syntax", () => {
+    const graph = applyDoc(emptyGraph(), "src/Home.md", "---\nsource: src/Home.tsx\n---\n[[Rel\n");
+    expect(graph.docs["src/Home.md"].out).toEqual([]);
+  });
+
   it("lists vault docs whose source frontmatter is set", () => {
     const graph = rebuildGraph([
       { relPath: "src/Home.md", content: home },
       { relPath: "auth.md", content: auth },
     ]);
     expect(mainsFromGraph(graph)).toEqual([{ relPath: "src/Home.md", sourceRel: "src/Home.tsx" }]);
+  });
+
+  it("resolves basename wiki links against the full vault on rebuild", () => {
+    const graph = rebuildGraph([
+      { relPath: "src/Home.md", content: "---\nsource: src/Home.tsx\n---\n[[auth]]\n" },
+      { relPath: "concepts/auth.md", content: "# auth\n" },
+    ]);
+    expect(graph.docs["src/Home.md"].out).toEqual(["concepts/auth.md"]);
+    expect(hopsFromMains(graph, ["src/Home.md"])).toEqual([
+      { fromRel: "src/Home.md", toRel: "concepts/auth.md" },
+    ]);
+    expect(incoming(graph, "concepts/auth.md")).toEqual(["src/Home.md"]);
   });
 });

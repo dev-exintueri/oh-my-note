@@ -14,6 +14,11 @@ describe("parseWikiLinks", () => {
       { raw: "[[path/to/Note]]", target: "path/to/Note", alias: null }
     ]);
   });
+
+  it("ignores unclosed wiki syntax", () => {
+    expect(parseWikiLinks("[[Rel")).toEqual([]);
+    expect(parseWikiLinks("see [[Related note and more")).toEqual([]);
+  });
 });
 
 describe("resolveWikiTarget", () => {

@@ -13,10 +13,19 @@ export function vaultFiles(graph: DocGraph): string[] {
   return Object.keys(graph.docs);
 }
 
-export function applyDoc(graph: DocGraph, relPath: string, content: string): DocGraph {
+export function applyDoc(
+  graph: DocGraph,
+  relPath: string,
+  content: string,
+  vaultFiles?: readonly string[]
+): DocGraph {
   const posix = toPosix(relPath);
   const files = Object.keys(graph.docs);
-  const vault = files.includes(posix) ? files : [...files, posix];
+  const vault = vaultFiles
+    ? [...vaultFiles]
+    : files.includes(posix)
+      ? files
+      : [...files, posix];
   const out: string[] = [];
   const seen = new Set<string>();
   for (const link of parseWikiLinks(content)) {
@@ -34,7 +43,11 @@ export function applyDoc(graph: DocGraph, relPath: string, content: string): Doc
 }
 
 export function rebuildGraph(files: { relPath: string; content: string }[]): DocGraph {
-  return files.reduce((graph, file) => applyDoc(graph, file.relPath, file.content), emptyGraph());
+  const vault = files.map((file) => toPosix(file.relPath));
+  return files.reduce(
+    (graph, file) => applyDoc(graph, file.relPath, file.content, vault),
+    emptyGraph()
+  );
 }
 
 export function removeDoc(graph: DocGraph, relPath: string): DocGraph {

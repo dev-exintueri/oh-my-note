@@ -1,7 +1,7 @@
-import { EditorView, basicSetup } from "codemirror";
-import { markdown } from "@codemirror/lang-markdown";
+import { EditorView } from "codemirror";
 import { EditorState } from "@codemirror/state";
 import { useEffect, useRef } from "react";
+import { mdEditorExtensions } from "../lib/md-editor-extensions";
 import { wikiToHtml } from "../lib/wiki-html";
 
 export type MdEditorMode = "source" | "preview" | "split";
@@ -32,8 +32,7 @@ export function MdEditor(props: MdEditorProps) {
     const state = EditorState.create({
       doc: valueRef.current,
       extensions: [
-        basicSetup,
-        markdown(),
+        ...mdEditorExtensions,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString());
