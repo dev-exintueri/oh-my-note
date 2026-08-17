@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
@@ -46,6 +46,61 @@ test("scan creates mains and rejected list, wiki type opens and closes a visible
     await openFrontendFile(page, "src/pages/Settings.tsx");
     await expect(page.locator('[data-card-id="Related note.md"]')).toHaveCount(0);
     await expectVisibleBox(page.locator('[data-source-rel="src/pages/Settings.tsx"]'));
+  } finally {
+    await app.close();
+    cleanupTemp(dirs.root);
+  }
+});
+
+test("wiki recreate after hop delete persists hop editor writes", async () => {
+  const dirs = createTempWorkspace();
+  const { app, page } = await launchApp(dirs.docs, { E2E_FRONTEND: dirs.frontend });
+  try {
+    await completeWizard(page, dirs);
+    await waitForConfigFiles(dirs.docs);
+    await openFrontendFile(page, "src/pages/Home.tsx");
+    await expectVisibleBox(page.getByTestId("doc-card").first());
+
+    const editor = page.locator(
+      '[data-card-id="src/pages/Home.md"] [data-testid="md-editor-source"] .cm-content'
+    );
+    const hopCard = page.locator('[data-card-id="Related note.md"]');
+    const hopAbs = join(dirs.docs, "Related note.md");
+
+    await editor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("\n[[Related note]]");
+    await expectVisibleBox(hopCard);
+    await expect.poll(() => existsSync(hopAbs)).toBe(true);
+
+    await editor.click();
+    await page.keyboard.press("Meta+ArrowDown");
+    await page.keyboard.down("Shift");
+    for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.up("Shift");
+    await page.keyboard.press("Backspace");
+    await expect(hopCard).toHaveCount(0);
+
+    // Wait out hop create self-write ignore (1.5s) so unlink is a real doc-delete.
+    await page.waitForTimeout(1800);
+    if (existsSync(hopAbs)) unlinkSync(hopAbs);
+    await expect.poll(() => existsSync(hopAbs)).toBe(false);
+
+    await editor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("\n[[Related note]]");
+    await expect.poll(() => existsSync(hopAbs)).toBe(true);
+    await expectVisibleBox(hopCard);
+
+    const hopEditor = hopCard.locator('[data-testid="md-editor-source"] .cm-content');
+    const marker = `RECREATE_WRITE_${Date.now()}`;
+    await hopEditor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(`\n${marker}`);
+    await page.waitForTimeout(500);
+    await expect
+      .poll(() => (existsSync(hopAbs) ? readFileSync(hopAbs, "utf8") : ""))
+      .toContain(marker);
   } finally {
     await app.close();
     cleanupTemp(dirs.root);

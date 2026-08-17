@@ -600,7 +600,10 @@ function registerIpc(): void {
     const posix = toPosix(relPath);
     const until = skipDocsWriteUntil.get(posix);
     if (until !== undefined) {
-      if (Date.now() < until) return;
+      if (Date.now() < until) {
+        // Unmount-flush race: drop writes only while this rel is still gone.
+        if (!existsSync(safeDocAbs(relPath))) return;
+      }
       skipDocsWriteUntil.delete(posix);
     }
     const abs = safeDocAbs(relPath);
@@ -622,6 +625,7 @@ function registerIpc(): void {
     const ensured = ensureWikiTargets(graph, relPath, true);
     graph = ensured.graph;
     for (const rel of ensured.created) {
+      skipDocsWriteUntil.delete(toPosix(rel));
       const abs = safeDocAbs(rel);
       const body = `# ${basename(rel, ".md")}\n`;
       mkdirSync(dirname(abs), { recursive: true });
