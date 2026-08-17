@@ -43,7 +43,7 @@ import { listFrontendFiles } from "./frontend-tree";
 import { PageSessionManager } from "./page-session";
 import { createWorkspace, directoryCreateBlockReason, openWorkspace } from "./workspace";
 import { listVaultMarkdown } from "./vault-md";
-import { attachWorkspaceSession, reattachWatcherIfPathChanged } from "./workspace-session";
+import { attachWorkspaceSession, reattachWatcherIfPathChanged, shouldScanFrontendOnPathPersist } from "./workspace-session";
 import { adoptOrCreateWikiTarget } from "./wiki-targets";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -159,7 +159,7 @@ function syncLiveSettings(nextShared: SharedSettings, nextLocal: LocalSettings):
     frontendRoot: nextLocal.frontendPath,
     ignore: nextShared.frontend.ignore ?? [],
   });
-  if (previousFrontendPath !== nextLocal.frontendPath && nextLocal.frontendPath.length > 0) {
+  if (shouldScanFrontendOnPathPersist(previousFrontendPath, nextLocal.frontendPath)) {
     runFrontendScan();
   }
 }
@@ -188,9 +188,6 @@ function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: Lo
     } catch {
       graph = emptyGraph();
     }
-  }
-  if (nextLocal.frontendPath) {
-    runFrontendScan();
   }
   pages.configure({
     origin: nextShared.frontend.origin,
@@ -506,6 +503,9 @@ function registerIpc(): void {
       const nextLocal: LocalSettings = { ...DEFAULT_LOCAL, frontendPath };
       writeLocal(root, nextLocal);
       attachWorkspace(root, nextShared, nextLocal);
+      if (nextLocal.frontendPath) {
+        runFrontendScan();
+      }
       return { ok: true, root, shared: nextShared, local: nextLocal };
     } catch (err) {
       return fail(err);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { attachWorkspaceSession, reattachWatcherIfPathChanged } from "../../src/main/workspace-session";
+import { attachWorkspaceSession, reattachWatcherIfPathChanged, shouldScanFrontendOnPathPersist } from "../../src/main/workspace-session";
 
 describe("attachWorkspaceSession", () => {
   it("stops the server and closes the watcher before watching the new workspace", () => {
@@ -83,5 +83,24 @@ describe("reattachWatcherIfPathChanged", () => {
 
     expect(watcher.close).not.toHaveBeenCalled();
     expect(watcher.watch).not.toHaveBeenCalled();
+  });
+});
+
+describe("shouldScanFrontendOnPathPersist", () => {
+  it("scans when frontendPath is first saved to a non-empty path", () => {
+    expect(shouldScanFrontendOnPathPersist("", "/frontend")).toBe(true);
+  });
+
+  it("does not scan when frontendPath is unchanged", () => {
+    expect(shouldScanFrontendOnPathPersist("/frontend", "/frontend")).toBe(false);
+  });
+
+  it("scans when frontendPath changes to a different non-empty path", () => {
+    expect(shouldScanFrontendOnPathPersist("/old", "/new")).toBe(true);
+  });
+
+  it("does not scan when the new frontendPath is empty", () => {
+    expect(shouldScanFrontendOnPathPersist("/frontend", "")).toBe(false);
+    expect(shouldScanFrontendOnPathPersist("", "")).toBe(false);
   });
 });

@@ -22,3 +22,11 @@ export function reattachWatcherIfPathChanged(args: {
   args.watcher.close();
   args.watcher.watch(args.root, args.nextFrontendPath);
 }
+
+/** Full frontend scan only on first persist or a real path change (spec §4.1). */
+export function shouldScanFrontendOnPathPersist(
+  previousFrontendPath: string,
+  nextFrontendPath: string
+): boolean {
+  return previousFrontendPath !== nextFrontendPath && nextFrontendPath.length > 0;
+}
