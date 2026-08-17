@@ -134,25 +134,20 @@ test("scenario 8: a clean external edit reloads the panel; deleting the file clo
     await completeWizard(page, dirs);
     await waitForConfigFiles(dirs.docs);
     await startServer(page);
-    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(expectedPageSources("/").length);
+    const expectedCards = expectedPageSources("/").length;
+    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(expectedCards);
+    await expect(page.getByTestId("dialog-missing-mains")).toBeHidden();
 
-    const editor = page.locator('[data-testid="md-editor-source"] .cm-content').first();
-    await editor.click();
-    await page.keyboard.press("End");
-    await page.keyboard.type("\n[[Related note]]");
-    await expect.poll(async () => page.getByTestId("doc-card").count()).toBe(
-      expectedPageSources("/").length + 1
-    );
-
-    const targetRel = "Related note.md";
+    const rels = await cardRelPaths(page);
+    const targetRel = rels[0];
     const abs = join(dirs.docs, targetRel);
     await expect.poll(() => existsSync(abs)).toBe(true);
 
     // Wait out the self-write ignore window (1.5s) so the watcher treats this as external.
     await page.waitForTimeout(1800);
     const marker = `EXTERNAL_E2E_MARKER_${Date.now()}`;
-    writeFileSync(abs, `# edited\n\n${marker}\n`, "utf8");
-    await expect(page.locator(`[data-card-id="${targetRel}"]`)).toContainText(marker);
+    writeFileSync(abs, `---\nsource: src/main.tsx\n---\n# edited\n\n${marker}\n`, "utf8");
+    await expect(page.locator('[data-testid="md-editor"]').first()).toContainText(marker);
 
     const tabsBefore = await page.getByTestId("open-doc-tab").count();
     unlinkSync(abs);

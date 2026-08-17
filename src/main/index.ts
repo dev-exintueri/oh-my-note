@@ -68,8 +68,9 @@ const watcher = new WorkspaceWatcher();
 const pageCards = new Map<string, DocCard[]>();
 let pendingByPage = new Map<string, string[]>();
 let dialogPageId: string | null = null;
-const deletedDocRels = new Set<string>();
-const deletedMainSources = new Set<string>();
+/** Skip `docs:write` for one self-write window so unmount/in-flight flush cannot resurrect a just-deleted file. */
+const SKIP_DOCS_WRITE_MS = 1_500;
+const skipDocsWriteUntil = new Map<string, number>();
 
 const pages = new PageSessionManager(
   (pageId, sources) => {
@@ -99,7 +100,6 @@ function relFromAbs(absPath: string): string | null {
 
 watcher.on("doc-change", (absPath) => {
   const rel = relFromAbs(absPath);
-  if (rel && deletedDocRels.has(toPosix(rel))) return;
   if (rel && workspaceRoot) {
     try {
       const content = readFileSync(absPath, "utf8");
@@ -116,15 +116,16 @@ watcher.on("doc-delete", (absPath) => {
   const rel = relFromAbs(absPath);
   if (rel) {
     const posix = toPosix(rel);
-    const source = graph.docs[posix]?.source;
-    deletedDocRels.add(posix);
-    if (source) deletedMainSources.add(toPosix(source));
+    skipDocsWriteUntil.set(posix, Date.now() + SKIP_DOCS_WRITE_MS);
     if (workspaceRoot) {
       graph = removeDoc(graph, posix);
       writeGraphFile(workspaceRoot, graph);
     }
     forgetDocRel(pageCards, posix);
+    // Arm renderer discard before sources recompute unmounts the card.
+    send("events:doc-delete", absPath);
     recomputeAllPages();
+    return;
   }
   send("events:doc-delete", absPath);
 });
@@ -173,8 +174,7 @@ function attachWorkspace(root: string, nextShared: SharedSettings, nextLocal: Lo
   pageCards.clear();
   pendingByPage = new Map();
   dialogPageId = null;
-  deletedDocRels.clear();
-  deletedMainSources.clear();
+  skipDocsWriteUntil.clear();
   try {
     graph = rebuildGraphFromVault(root);
   } catch {
@@ -362,10 +362,7 @@ function handleCollectedSources(pageId: string, sources: string[]): void {
     rejectExt: shared.frontend.rejectExt,
     ignore: shared.frontend.ignore ?? [],
     rejectedMains: local.rejectedMains,
-    knownMains: new Set([
-      ...knownMainSources(sources, existing, workspaceRoot),
-      ...deletedMainSources,
-    ]),
+    knownMains: knownMainSources(sources, existing, workspaceRoot),
   });
   if (planned.create.length > 0) {
     writeMainTemplates(planned.create);
@@ -600,7 +597,12 @@ function registerIpc(): void {
     return readFileSync(safeDocAbs(relPath), "utf8");
   });
   ipcMain.handle("docs:write", async (_event, relPath: string, content: string) => {
-    if (deletedDocRels.has(toPosix(relPath))) return;
+    const posix = toPosix(relPath);
+    const until = skipDocsWriteUntil.get(posix);
+    if (until !== undefined) {
+      if (Date.now() < until) return;
+      skipDocsWriteUntil.delete(posix);
+    }
     const abs = safeDocAbs(relPath);
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, content, "utf8");
@@ -620,10 +622,6 @@ function registerIpc(): void {
     const ensured = ensureWikiTargets(graph, relPath, true);
     graph = ensured.graph;
     for (const rel of ensured.created) {
-      if (deletedDocRels.has(toPosix(rel))) {
-        graph = removeDoc(graph, rel);
-        continue;
-      }
       const abs = safeDocAbs(rel);
       const body = `# ${basename(rel, ".md")}\n`;
       mkdirSync(dirname(abs), { recursive: true });
